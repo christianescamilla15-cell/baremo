@@ -12,7 +12,7 @@ import pytest
 import baremo
 from baremo.cli import SondaRegistrada, descubrir_sondas, evaluar_sujetos
 from baremo.model import Evidencia, Veredicto
-from baremo.probes import REGISTRO, Contexto, subcheck
+from baremo.probes import REGISTRO, Contexto, _recorrer, subcheck
 
 RAIZ = Path(__file__).resolve().parents[1]
 
@@ -87,16 +87,13 @@ def test_un_entorno_virtual_no_es_del_repositorio_se_llame_como_se_llame(tmp_pat
 def test_las_sondas_de_un_repositorio_comparten_un_solo_recorrido(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import baremo.probes as probes
-
     recorridos: list[Path] = []
-    original = probes._recorrer
 
     def contar(raiz: Path, limite: int):
         recorridos.append(raiz)
-        return original(raiz, limite)
+        return _recorrer(raiz, limite)
 
-    monkeypatch.setattr(probes, "_recorrer", contar)
+    monkeypatch.setattr("baremo.probes._recorrer", contar)
     (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
     sondas = descubrir_sondas()
     assert len(sondas) == len(REGISTRO)

@@ -23,7 +23,6 @@ function traducir() {
 
 const informe = await (await fetch('informe.json')).json();
 const originales = informe.controles.map(casillaDe);
-const inicial = puntuar(originales, OPCIONES);
 const cambios = new Map();              // id del control -> 'tapado' | 'arreglado'
 
 const casillaActual = (c) => ({ tapado: tapar, arreglado: arreglar }[cambios.get(c.id)]?.(c) ?? c);
