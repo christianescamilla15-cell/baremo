@@ -1,6 +1,6 @@
 # ADR 0002 · Dos números, NO_MEDIBLE y regla de retención
 
-- Estado: aceptada · Fecha: 2026-08-21 (registrada el 2026-11-19)
+- Estado: aceptada · Fecha: 2026-08-21 (registrada el 2026-11-19) · La fórmula de cobertura la reemplaza la [0005](0005-casillas-y-lo-demostrado.md)
 
 ## Contexto
 Los scorecards de madurez habituales colapsan cada control en pass/warn/fail y promedian lo que no
@@ -26,3 +26,8 @@ la sube.
 Mirar menos nunca sube la nota. El precio es que un informe puede salir sin cumplimiento publicado,
 y eso es intencional. La aritmética vive en `baremo/scoring.py` y sus reglas están en
 `docs/reglas.md` con sus pruebas.
+
+> **Corrección del 2026-12-23.** «Mirar menos nunca sube la nota» era falso con esta fórmula: contaba renglones,
+> así que tapar un control corto junto a uno largo subía el cumplimiento y apenas movía la cobertura. Los casos
+> medidos y la cuenta nueva están en la [0005](0005-casillas-y-lo-demostrado.md). `NO_MEDIBLE` y la regla de
+> retención siguen vigentes.

@@ -13,12 +13,12 @@ pipeline sobre un repositorio y devuelve un informe y un código de salida.
 C4Context
   title Contexto · Baremo
   Person(ingeniero, "Ingeniería o auditoría", "Mide la madurez de un repositorio y lee el informe")
-  System(baremo, "Baremo", "Evaluador de madurez que publica cumplimiento y cobertura")
+  System(baremo, "Baremo", "Evaluador de madurez: cumplimiento × cobertura = demostrado")
   System_Ext(ci, "Pipeline de CI", "GitHub Actions u otro: usa el código de salida como compuerta")
   System_Ext(repo, "Repositorio evaluado", "Árbol de trabajo, historia de git, baremo.yml y supresiones.yml")
   System_Ext(lista, "Lista de términos vetados", "Secreto CONFIDENCIAL_TERMINOS o archivo local; nunca en el repo")
   Rel(ingeniero, baremo, "Corre baremo evaluar / sondas / explicar", "CLI")
-  Rel(ci, baremo, "Invoca y lee el código de salida 0/1/2/3", "proceso")
+  Rel(ci, baremo, "Invoca y lee el código de salida 0/1/2/3/64", "proceso")
   Rel(baremo, repo, "Lee archivos, git ls-files y git rev-parse", "sistema de archivos")
   Rel(baremo, lista, "Lee las expresiones de la lista", "variable de entorno o archivo")
 ```
@@ -37,8 +37,8 @@ C4Container
   System_Boundary(b, "Baremo") {
     Container(cli, "CLI baremo", "Python 3.12 · argparse", "evaluar, sondas, explicar; códigos de salida")
     Container(sondas, "Catálogo de sondas", "Python · paquete baremo.probes", "16 sondas registradas; una por control")
-    Container(motor, "Puntuación e informes", "Python · scoring.py y report.py", "Dos números, regla de retención, texto/JSON/HTML")
-    ContainerDb(perfil, "Perfil y supresiones", "YAML · baremo.yml y supresiones.yml", "Alcance declarado, pesos, excepciones con vencimiento")
+    Container(motor, "Puntuación e informes", "Python · scoring.py y report.py", "Casillas, regla de retención, lo demostrado, texto/JSON/HTML")
+    ContainerDb(perfil, "Perfil y supresiones", "YAML · baremo.yml y supresiones.yml", "Alcance declarado, lo que no aplica, pesos, excepciones con vencimiento")
     ContainerDb(informe, "Informe", "JSON/HTML/texto", "Veredicto y evidencia por sub-check, manifiesto de la corrida")
   }
   Rel(ingeniero, cli, "Ejecuta", "terminal")
@@ -73,9 +73,8 @@ C4Component
 
 ## Notas
 
-- `baremo/config.py`, `baremo/manifiesto.py` y `baremo/supresiones.py` existen como API de
-  biblioteca, pero la CLI no los usa: `cli.py` tiene su propia carga de configuración, manifiesto
-  y aplicación de supresiones. Las pruebas de reglas de la CLI (`tests/test_cli_reglas.py`)
-  ejercen el camino que usa el producto.
+- La demo pública (`demo/`) es una página estática, sin servidor. Repite la cuenta de `scoring.py`
+  en JavaScript (`demo/nota.mjs`) sobre un informe que imprimió la herramienta; `tests/test_demo.py`
+  regenera ese informe y compara las dos cuentas en cada cambio.
 - Todo sub-check por elemento se nombra `<sujeto>/<tipo>:<nombre>` (`sujeto_de`), para que en
   una corrida con varios repositorios una supresión no tape el elemento homónimo de otro.
