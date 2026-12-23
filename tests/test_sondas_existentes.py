@@ -1,6 +1,8 @@
 """Reglas clave de las cinco sondas de la 0.1.0, que no tenían prueba propia."""
 from __future__ import annotations
 
+import pytest
+
 from baremo.model import Veredicto
 from conftest import medir
 
@@ -20,6 +22,36 @@ def test_una_clave_privada_versionada_no_cumple_y_se_redacta(repo) -> None:
     sub = _sub(medir("vcs", repo({"llave.pem.txt": pem})), "VCS_SIN_SECRETOS")
     assert sub.veredicto is Veredicto.NO_CUMPLE
     assert "MIIEvQ" not in " ".join(e.extracto for e in sub.evidencias)
+
+
+@pytest.mark.parametrize(("linea", "esperado"), [
+    # Sólo abre algo en la misma máquina, o ni siquiera es la contraseña:
+    ("URL: postgresql://postgres:{c}@localhost:5432/x", Veredicto.CUMPLE),
+    ("URL: postgresql://postgres:{c}@[::1]:5432/x", Veredicto.CUMPLE),
+    ("Host=127.0.0.1;Port=5432;Password={c};Database=x", Veredicto.CUMPLE),
+    ("Host=bd.interna;Password=$CLAVE_BD;Database=x", Veredicto.CUMPLE),
+    ("url = f'postgresql://{usuario}:{clave}@{servidor}/x'", Veredicto.CUMPLE),
+    ("url=postgresql://app:$CLAVE_BD@bd.interna/x", Veredicto.CUMPLE),
+    # Control negativo: la misma cadena con la contraseña escrita y hacia otro servidor.
+    ("URL: postgresql://postgres:{c}@bd.interna:5432/x", Veredicto.NO_CUMPLE),
+    ("URL: postgresql://postgres:{c}@localhost.empresa.mx/x", Veredicto.NO_CUMPLE),
+    ("Host=bd.interna;Port=5432;Password={c};Database=x", Veredicto.NO_CUMPLE),
+])
+def test_una_contrasena_local_o_una_variable_no_es_una_credencial_filtrada(
+    repo, linea: str, esperado: Veredicto,
+) -> None:
+    raiz = repo({"config.yml": linea.replace("{c}", "clave" + "-larga-1") + "\n"})
+    assert _sub(medir("vcs", raiz), "VCS_SIN_SECRETOS").veredicto is esperado
+
+
+@pytest.mark.parametrize("sonda", ["documentacion", "documentacion.readme-estandar"])
+def test_con_traducciones_se_mide_el_readme_principal(repo, sonda: str) -> None:
+    """`README.en.md` va antes en orden alfabético; quien llega al repositorio ve `README.md`."""
+    raiz = repo({"README.en.md": "# Short\n", "README.es.md": "# Corto\n",
+                 "README.md": "# Servicio\n\n## Cómo ejecutar\n```bash\npip install -e .\n```\n"})
+    sub = _sub(medir(sonda, raiz), "DOC_ARRANQUE" if sonda == "documentacion" else "README_EJECUTAR")
+    assert sub.veredicto is Veredicto.CUMPLE
+    assert sub.evidencias[0].fuente == "README.md"
 
 
 def test_sin_dockerfile_el_usuario_de_la_imagen_es_no_medible(repo) -> None:

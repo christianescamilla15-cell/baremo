@@ -49,6 +49,9 @@ from baremo.probes import (
 # reconoce VALORES con forma de credencial (cabeceras PEM, prefijos de token
 # publicados, cadenas de conexión con la contraseña embebida).
 #
+# Tampoco lo es una contraseña que sólo sirve en la misma máquina: la cadena de
+# conexión a `localhost` de una corrida de CI está en casi todos los repositorios.
+#
 # El precio de esta decisión es real y se declara: un secreto con forma
 # arbitraria (una contraseña corta y sin prefijo) NO se detecta. Este check
 # mide "no hay credenciales con forma reconocible", no "no hay secretos".
@@ -81,7 +84,8 @@ PATRONES_SECRETO: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("clave de API con prefijo estándar sk-",
      re.compile(r"\bsk-[A-Za-z0-9_-]{24,}\b")),
     ("cadena de conexión con contraseña embebida",
-     re.compile(r"\b[a-z][a-z0-9+.-]{2,}://[^\s:@/]{1,64}:[^\s:@/]{1,64}@")),
+     re.compile(r"(?P<valor>\b[a-z][a-z0-9+.-]{2,}://[^\s:@/]{1,64}:[^\s:@/]{1,64}@)"
+                r"(?P<servidor>\[[^\]\s]+\]|[^\s:/?'\"]+)?")),
     # Las dos siguientes exigen la ESTRUCTURA de una cadena de conexión
     # (pares `clave=valor` separados por `;`). Sin esa exigencia, el patrón
     # degenera en un check por nombre y marca cualquier asignación de código
@@ -105,10 +109,27 @@ _MARCADORES = (
 )
 
 
+#: `Password=$CLAVE_BD` o `f"postgresql://{usuario}:{clave}@{servidor}/x"`: en el lugar de la
+#: contraseña hay un NOMBRE que alguien llena al correr, no la contraseña.
+_RE_REFERENCIA = re.compile(r"(?:\S+:)?(?:\$[A-Za-z_]\w*|\{[^{}\s]+\})@?")
+
+#: Una contraseña que sólo abre una base en la misma máquina (la de una corrida de CI, la del
+#: escritorio de quien desarrolla) no es una credencial filtrada: no hay a dónde usarla.
+_RE_SERVIDOR = re.compile(r"(?i)\b(?:server|data\s*source|host)\s*=\s*([^;,]+)")
+_SERVIDORES_LOCALES = frozenset({"localhost", "127.0.0.1", "::1", "[::1]"})
+
+
 def _es_marcador_de_posicion(linea: str, valor: str) -> bool:
     """¿El valor es un ejemplo, un hueco o una referencia a otro sistema?"""
     minus = f"{linea}\n{valor}".lower()
-    return any(marca in minus for marca in _MARCADORES)
+    return _RE_REFERENCIA.fullmatch(valor) is not None or any(marca in minus for marca in _MARCADORES)
+
+
+def _es_de_esta_maquina(linea: str, encontrado: re.Match[str]) -> bool:
+    """¿Todos los servidores a los que apunta la cadena son la propia máquina?"""
+    servidor = encontrado.groupdict().get("servidor")
+    servidores = [servidor] if servidor else _RE_SERVIDOR.findall(linea)
+    return bool(servidores) and all(s.strip().lower() in _SERVIDORES_LOCALES for s in servidores)
 
 
 def _redactar(valor: str) -> str:
@@ -134,7 +155,7 @@ def hallar_secretos(texto: str) -> list[tuple[int, str, str]]:
             if not encontrado:
                 continue
             valor = encontrado.groupdict().get("valor") or encontrado.group(0)
-            if _es_marcador_de_posicion(linea, valor):
+            if _es_marcador_de_posicion(linea, valor) or _es_de_esta_maquina(linea, encontrado):
                 continue
             if any(nombre.lower() in valor.lower() for nombre in NOMBRES_QUE_NO_SON_SECRETO):
                 continue                  # red defensiva del falso positivo por nombre
