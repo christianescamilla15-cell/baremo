@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assay · Súbele la nota sin arreglar nada</title>
+<meta name="description" content="Assay califica la ingeniería de un repositorio, y la nota no sube por dejar de medir. Intenta hacer trampa.">
+<meta name="theme-color" content="#eef2f1">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fuentes/b612-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="informe.json" as="fetch" crossorigin>
+<link rel="modulepreload" href="nota.mjs">
+<link rel="modulepreload" href="textos.mjs">
+<link rel="stylesheet" href="estilo.css">
+<script type="module" src="app.mjs"></script>
+</head>
+<body>
+<header class="cinta">
+  <a class="marca" href="https://github.com/christianescamilla15-cell/baremo">Assay</a>
+  <nav>
+    <a id="idioma" href="?lang=en" hreflang="en" lang="en">English</a>
+    <a href="https://github.com/christianescamilla15-cell/baremo" data-t="codigo"></a>
+  </nav>
+</header>
+
+<main>
+  <noscript><p class="aviso">Esta página necesita JavaScript para dejarte hacer trampa. El programa y su explicación están en
+    <a href="https://github.com/christianescamilla15-cell/baremo">GitHub</a>.</p></noscript>
+
+  <section class="juego" id="juego" hidden>
+    <div class="reto">
+      <h1 data-t="titulo"></h1>
+      <p class="entrada" data-t="entrada"></p>
+      <p class="acciones">
+        <button type="button" class="tecla principal" id="trampa" data-t="trampa"></button>
+        <button type="button" class="tecla" id="reiniciar" data-t="reiniciar" hidden></button>
+      </p>
+    </div>
+
+    <div class="tableros">
+      <article class="tablero" id="comun">
+        <h2 data-t="comun"></h2>
+        <p class="cifra"></p>
+        <p class="dictamen"></p>
+        <div class="escala" aria-hidden="true"><i class="nivel"></i><i class="linea"></i></div>
+        <p class="como" data-t="comun_como"></p>
+      </article>
+      <article class="tablero" id="assay">
+        <h2>Assay</h2>
+        <p class="cifra"></p>
+        <p class="dictamen"></p>
+        <div class="escala" aria-hidden="true"><i class="nivel"></i><i class="linea"></i></div>
+        <p class="como"></p>
+      </article>
+    </div>
+
+    <div class="mesa">
+      <fieldset class="modo">
+        <legend data-t="modo"></legend>
+        <label><input type="radio" name="modo" value="tapado" checked><span data-t="modo_tapar"></span></label>
+        <label><input type="radio" name="modo" value="arreglado"><span data-t="modo_arreglar"></span></label>
+      </fieldset>
+      <ol class="casillas" id="casillas"></ol>
+      <ul class="leyenda">
+        <li class="si" data-t="cumple"></li>
+        <li class="no" data-t="no_cumple"></li>
+        <li class="sin" data-t="sin_medir"></li>
+      </ul>
+      <p class="estado" id="estado" role="status"></p>
+    </div>
+  </section>
+
+  <section class="todas">
+    <h2 data-t="todas_titulo"></h2>
+    <p id="todas-texto"></p>
+    <p><button type="button" class="tecla" id="probar"></button></p>
+    <div id="resultado" role="status">
+      <dl hidden>
+        <div><dt data-de="comun"></dt><dd data-t-de="comun"></dd></div>
+        <div><dt data-de="assay"></dt><dd data-t-de="assay"></dd></div>
+      </dl>
+      <p class="menor" hidden></p>
+    </div>
+  </section>
+
+  <section class="cuenta">
+    <h2 data-t="cuenta_titulo"></h2>
+    <p data-t="cuenta_texto"></p>
+    <dl class="formula">
+      <div><dt data-t="formula_1"></dt><dd data-t="formula_1_que"></dd></div>
+      <div><dt data-t="formula_2"></dt><dd data-t="formula_2_que"></dd></div>
+      <div><dt data-t="formula_3"></dt><dd data-t="formula_3_que"></dd></div>
+    </dl>
+  </section>
+
+  <section class="usar">
+    <h2 data-t="usar_titulo"></h2>
+    <p data-t="usar_texto"></p>
+    <pre tabindex="0"><code>pip install git+https://github.com/christianescamilla15-cell/baremo
+baremo evaluar . --minimo 0.70</code></pre>
+    <p class="menor" data-t="limites"></p>
+    <details>
+      <summary data-t="informe_titulo"></summary>
+      <div class="tabla" tabindex="0" role="region" aria-labelledby="informe-pie">
+        <table>
+          <thead><tr><th scope="col" data-t="informe_veredicto"></th><th scope="col" data-t="informe_que"></th><th scope="col" data-t="informe_evidencia"></th></tr></thead>
+          <tbody id="informe" lang="es"></tbody>
+        </table>
+      </div>
+      <p class="menor" id="informe-pie" data-t="informe_nota"></p>
+    </details>
+  </section>
+</main>
+
+<footer>
+  <a href="https://christianhernandez.vercel.app" data-t="pie"></a>
+</footer>
+</body>
+</html>

@@ -54,6 +54,9 @@ sbom.spdx.json
 gitleaks.log
 informe-baremo.json
 
+# --- Enlace local de la demo con su proyecto de publicación ----------------
+.vercel/
+
 # --- Editores y sistemas operativos ---------------------------------------
 .vscode/
 .idea/
