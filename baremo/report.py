@@ -5,10 +5,14 @@ se pudo medir y lo que se dejó fuera del alcance se IMPRIME, no se omite**. Un 
 de madurez que sólo enseña el número aprobado es exactamente el defecto que este
 proyecto corrige, así que aquí:
 
-  · el cumplimiento y la cobertura salen SIEMPRE juntos, del mismo tamaño;
+  · el cumplimiento, la cobertura y su producto —lo demostrado— salen SIEMPRE juntos y
+    del mismo tamaño: quien lea puede rehacer la cuenta;
   · si la cobertura no alcanza el umbral, donde iría el cumplimiento dice RETENIDO
     y se explica por qué (nunca se publica un número que no es comparable);
+  · los porcentajes se redondean hacia abajo: un 99.96 % no se imprime como 100 %;
   · cada NO_MEDIBLE aparece con su motivo — es la deuda de instrumentación, visible;
+  · cada «no aplica» aparece con el motivo que alguien escribió, y desmentido si la sonda
+    sí pudo medir;
   · cada supresión (vigente o vencida) aparece con quién la autorizó y cuándo expira;
   · el alcance lista de forma explícita lo que se declaró y NO se midió ni se excluyó.
 
@@ -31,13 +35,13 @@ from baremo.model import (
     Supresion,
     Veredicto,
 )
-from baremo.scoring import Nota, NotaCheck
+from baremo.scoring import Nota, NotaCheck, porcentaje, puntuar_check
 
 # ---------------------------------------------------------------------------
 # Identidad del esquema. El JSON es un contrato: se versiona y no se rompe.
 # ---------------------------------------------------------------------------
 ESQUEMA: str = "baremo/informe"
-ESQUEMA_VERSION: int = 1
+ESQUEMA_VERSION: int = 2
 
 # Orden fijo de las columnas del informe de consola (contrato visual).
 COLUMNAS: tuple[str, ...] = (
@@ -70,17 +74,16 @@ _COLOR_VEREDICTO: dict[Veredicto, str] = {
     Veredicto.NO_CUMPLE: COLOR_ROJO,
     Veredicto.SUPRIMIDO: COLOR_AMBAR,
     Veredicto.NO_MEDIBLE: COLOR_GRIS,
+    Veredicto.NO_APLICA: COLOR_DIM,
 }
 
 
 # ---------------------------------------------------------------------------
 # Utilidades comunes
 # ---------------------------------------------------------------------------
-def _pct(valor: float | None, decimales: int = 0) -> str:
+def _pct(valor: float | None, sin_dato: str = "n/d") -> str:
     """Porcentaje legible. `None` NO es 0%: es 'no disponible'."""
-    if valor is None:
-        return "n/d"
-    return f"{valor * 100:.{decimales}f}%"
+    return sin_dato if valor is None else porcentaje(valor)
 
 
 def _conteo(check: ResultadoCheck) -> dict[str, int]:
@@ -97,22 +100,19 @@ def _indice_notas(nota: Nota) -> dict[str, NotaCheck]:
     return {n.id: n for n in nota.checks}
 
 
-def _nota_para(check: ResultadoCheck, indice: Mapping[str, NotaCheck]) -> NotaCheck:
+def _nota_para(check: ResultadoCheck, indice: Mapping[str, NotaCheck], nota: Nota) -> NotaCheck:
     """La NotaCheck del check; si faltara, se recalcula para no perder la fila."""
-    encontrada = indice.get(check.id)
-    if encontrada is not None:
-        return encontrada
-    c = _conteo(check)
-    return NotaCheck(
-        id=check.id,
-        titulo=check.titulo,
-        eje=check.eje,
-        peso=check.peso,
-        aprobados=c[Veredicto.CUMPLE.value],
-        reprobados=c[Veredicto.NO_CUMPLE.value],
-        suprimidos=c[Veredicto.SUPRIMIDO.value],
-        no_medibles=c[Veredicto.NO_MEDIBLE.value],
-    )
+    return indice.get(check.id) or puntuar_check(check, nota.alcance)
+
+
+def _desmentidos(nota: Nota, checks: Sequence[ResultadoCheck]) -> list[tuple[str, str]]:
+    """(declarado, sujeto) de cada «no aplica» que la evidencia contradice: ese cuenta igual."""
+    return [
+        (declarado, sub.sujeto)
+        for declarado in nota.alcance.no_aplica
+        for ch in checks for sub in ch.subchecks
+        if declarado in (ch.id, sub.id) and sub.medible
+    ]
 
 
 def _totales(checks: Sequence[ResultadoCheck]) -> dict[str, int]:
@@ -126,10 +126,23 @@ def _totales(checks: Sequence[ResultadoCheck]) -> dict[str, int]:
     return totales
 
 
-def _subchecks_por_veredicto(
-    checks: Sequence[ResultadoCheck], veredicto: Veredicto
-) -> list[tuple[ResultadoCheck, ResultadoSubcheck]]:
-    return [(ch, s) for ch in checks for s in ch.subchecks if s.veredicto is veredicto]
+def _por_corregir(
+    checks: Sequence[ResultadoCheck], nota: Nota, veredicto: Veredicto
+) -> list[tuple[float, ResultadoCheck, ResultadoSubcheck]]:
+    """Los renglones con ese veredicto, del que más sumaría a lo demostrado al que menos."""
+    indice = _indice_notas(nota)
+    renglones = [
+        (nota.por_ganar(_nota_para(ch, indice, nota), s), ch, s)
+        for ch in checks for s in ch.subchecks if s.veredicto is veredicto
+    ]
+    return sorted(renglones, key=lambda renglon: -renglon[0])
+
+
+#: Signos de uso común con un equivalente claro en ASCII; el resto se vuelve «?».
+_EN_ASCII = str.maketrans({
+    "«": '"', "»": '"', "“": '"', "”": '"', "‘": "'", "’": "'", "·": "-", "•": "*", "—": "-", "–": "-",
+    "→": "->", "×": "x", "≥": ">=", "≤": "<=",
+})
 
 
 def _a_ascii(texto: str) -> str:
@@ -138,7 +151,7 @@ def _a_ascii(texto: str) -> str:
     El informe de consola debe ser ASCII puro, y los motivos pueden venir de la
     salida de una herramienta externa: aquí se garantiza, no se confía.
     """
-    plegado = unicodedata.normalize("NFKD", texto)
+    plegado = unicodedata.normalize("NFKD", texto.translate(_EN_ASCII))
     plegado = "".join(c for c in plegado if not unicodedata.combining(c))
     return plegado.encode("ascii", "replace").decode("ascii")
 
@@ -157,13 +170,15 @@ def _evidencia_json(ev: Evidencia) -> dict[str, str]:
     return {"fuente": ev.fuente, "extracto": ev.extracto, "detalle": ev.detalle}
 
 
-def _subcheck_json(sub: ResultadoSubcheck) -> dict[str, Any]:
+def _subcheck_json(sub: ResultadoSubcheck, por_ganar: float) -> dict[str, Any]:
     return {
         "id": sub.id,
         "descripcion": sub.descripcion,
         "sujeto": sub.sujeto,
         "veredicto": sub.veredicto.value,
-        "cuenta_para_cobertura": sub.cuenta_para_cobertura,
+        "medible": sub.medible,
+        # Cuánto subiría lo demostrado si este renglón cumpliera: ordena qué arreglar primero.
+        "por_ganar": por_ganar,
         "motivo": sub.motivo,
         "evidencias": [_evidencia_json(e) for e in sub.evidencias],
     }
@@ -209,7 +224,7 @@ def reporte_json(
 
     detalle: list[dict[str, Any]] = []
     for ch in checks:
-        n = _nota_para(ch, indice)
+        n = _nota_para(ch, indice, nota)
         c = _conteo(ch)
         detalle.append(
             {
@@ -219,15 +234,17 @@ def reporte_json(
                 "peso": ch.peso,
                 "cumplimiento": n.cumplimiento,
                 "cobertura": n.cobertura,
+                "demostrado": n.demostrado,
                 "conteo": {
                     "cumple": c[Veredicto.CUMPLE.value],
                     "no_cumple": c[Veredicto.NO_CUMPLE.value],
                     "suprimido": c[Veredicto.SUPRIMIDO.value],
                     "no_medible": c[Veredicto.NO_MEDIBLE.value],
+                    "no_aplica": c[Veredicto.NO_APLICA.value],
                     "medibles": c["MEDIBLES"],
                     "total": c["TOTAL"],
                 },
-                "subchecks": [_subcheck_json(s) for s in ch.subchecks],
+                "subchecks": [_subcheck_json(s, nota.por_ganar(n, s)) for s in ch.subchecks],
             }
         )
 
@@ -239,13 +256,18 @@ def reporte_json(
             "declarado": list(alcance.declarado),
             "medido": list(alcance.medido),
             "excluido": dict(alcance.excluido),
+            "no_aplica": dict(alcance.no_aplica),
+            "no_aplica_desmentido": [
+                {"declarado": d, "sujeto": s} for d, s in _desmentidos(nota, checks)
+            ],
             "omitido_sin_declarar": list(alcance.omitido_sin_declarar),
         },
         "resumen": {
-            # Dos números, siempre juntos. Uno sin el otro no significa nada.
+            # cumplimiento x cobertura = demostrado. Siempre juntos: uno solo no significa nada.
             "cumplimiento": nota.cumplimiento if nota.publicable else None,
             "cumplimiento_calculado": nota.cumplimiento,
             "cobertura": nota.cobertura,
+            "demostrado": nota.demostrado,
             "umbral_cobertura": nota.umbral_cobertura,
             "publicable": nota.publicable,
             "motivo_retencion": nota.motivo_retencion,
@@ -254,6 +276,7 @@ def reporte_json(
                 "no_cumple": totales[Veredicto.NO_CUMPLE.value],
                 "suprimido": totales[Veredicto.SUPRIMIDO.value],
                 "no_medible": totales[Veredicto.NO_MEDIBLE.value],
+                "no_aplica": totales[Veredicto.NO_APLICA.value],
                 "medibles": totales["MEDIBLES"],
                 "subchecks": totales["TOTAL"],
                 "checks": len(checks),
@@ -323,6 +346,21 @@ def _fila(celdas: Sequence[str], ancho_check: int, tinta: _Tinta, color: str = "
     return tinta(linea, color) if color else linea
 
 
+#: Renglones que se listan en la consola por veredicto; el JSON y el HTML los traen todos.
+_MAX_RENGLONES = 25
+
+
+def _explicacion(sub: ResultadoSubcheck) -> list[str]:
+    """Qué se comprobó y qué se encontró, para poder corregirlo sin abrir otro informe."""
+    if sub.veredicto is Veredicto.NO_MEDIBLE or not sub.evidencias:
+        return [sub.motivo or "sin motivo declarado por la sonda"]
+    ev = sub.evidencias[0]
+    donde = "todo el repositorio" if ev.fuente == "." else ev.fuente
+    detalle = f" ({ev.detalle})" if ev.detalle else ""
+    otras = f" [y {len(sub.evidencias) - 1} mas]" if len(sub.evidencias) > 1 else ""
+    return [sub.descripcion, f"{donde}: {ev.extracto}{detalle}{otras}"]
+
+
 def _envolver(texto: str, ancho: int, sangria: str = "  ") -> list[str]:
     """Ajuste de línea simple, sin dependencias."""
     palabras = texto.split()
@@ -351,9 +389,9 @@ def reporte_texto(
 ) -> str:
     """Informe de consola en ASCII puro, con colores ANSI opcionales.
 
-    Termina con los DOS números grandes. Si el informe no es publicable, en el lugar
-    del cumplimiento imprime RETENIDO y el motivo: un informe que no midió no puede
-    parecer aprobado.
+    Termina con la cuenta completa: cumplimiento x cobertura = demostrado. Si el informe
+    no es publicable, en el lugar del cumplimiento imprime RETENIDO y el motivo: un informe
+    que no midió no puede parecer aprobado.
     """
     t = _Tinta(color)
     indice = _indice_notas(nota)
@@ -381,6 +419,14 @@ def reporte_texto(
     lineas.append(f"  Excluido  : {len(alcance.excluido)} (declarado y justificado)")
     for sujeto, motivo in alcance.excluido.items():
         lineas.append(f"      - {sujeto}: {motivo}")
+    if alcance.no_aplica:
+        lineas.append(f"  No aplica : {len(alcance.no_aplica)} control(es) (declarado y justificado)")
+        for control, motivo in alcance.no_aplica.items():
+            lineas.append(f"      - {control}: {motivo}")
+        for control, sujeto in _desmentidos(nota, checks):
+            lineas.append(
+                t(f"      ! {control} SI se pudo medir en {sujeto}: cuenta igual", t.AMBAR)
+            )
     omitido = alcance.omitido_sin_declarar
     if omitido:
         lineas.append(
@@ -405,7 +451,7 @@ def reporte_texto(
     if not checks:
         lineas.append(t("  (ningun check produjo resultados)", t.GRIS))
     for ch in checks:
-        n = _nota_para(ch, indice)
+        n = _nota_para(ch, indice, nota)
         c = _conteo(ch)
         etiqueta = f"{ch.id} {ch.titulo}".strip()
         celdas = (
@@ -414,8 +460,8 @@ def reporte_texto(
             str(c[Veredicto.NO_CUMPLE.value]),
             str(c[Veredicto.SUPRIMIDO.value]),
             str(c[Veredicto.NO_MEDIBLE.value]),
-            _pct(n.cumplimiento),
-            _pct(n.cobertura),
+            _pct(n.cumplimiento, "no aplica" if n.cobertura is None else "n/d"),
+            _pct(n.cobertura, "-"),
         )
         cruda = _fila(celdas, ancho_check, _Tinta(False))
         lineas.append(t.por_ratio(cruda, n.cumplimiento, nota.umbral_cobertura))
@@ -439,22 +485,21 @@ def reporte_texto(
     )
     lineas.append("")
 
-    # --- deuda de instrumentacion ----------------------------------------
-    no_medibles = _subchecks_por_veredicto(checks, Veredicto.NO_MEDIBLE)
-    if no_medibles:
-        lineas.append(
-            t(
-                f"NO MEDIBLE ({len(no_medibles)}) - no promedia como aprobado; baja la COBERTURA",
-                t.NEGRITA,
-            )
-        )
-        for ch, sub in no_medibles[:25]:
-            sujeto = sub.sujeto or "(sin sujeto)"
-            motivo = sub.motivo or "sin motivo declarado por la sonda"
-            lineas.append(t(f"  [{ch.id}] {sub.id} @ {sujeto}", t.GRIS))
-            lineas.extend(_envolver(motivo, ancho_total, "      "))
-        if len(no_medibles) > 25:
-            lineas.append(t(f"  ... y {len(no_medibles) - 25} mas", t.GRIS))
+    # --- que corregir y que falta medir -----------------------------------
+    for veredicto, titulo in (
+        (Veredicto.NO_CUMPLE, "que corregir primero. A la izquierda, lo que sumaria a lo DEMOSTRADO"),
+        (Veredicto.NO_MEDIBLE, "no aprueba ni reprueba; baja la COBERTURA. Que haria falta para medirlo"),
+    ):
+        renglones = _por_corregir(checks, nota, veredicto)
+        if not renglones:
+            continue
+        lineas.append(t(f"{veredicto.value.replace('_', ' ')} ({len(renglones)}) - {titulo}", t.NEGRITA))
+        for por_ganar, ch, sub in renglones[:_MAX_RENGLONES]:
+            lineas.append(f"  {'+' + _pct(por_ganar):<7} {sub.id} @ {sub.sujeto or '(sin sujeto)'}  [{ch.id}]")
+            for texto in _explicacion(sub):
+                lineas.extend(t(linea, t.GRIS) for linea in _envolver(texto, ancho_total, " " * 10))
+        if len(renglones) > _MAX_RENGLONES:
+            lineas.append(t(f"  ... y {len(renglones) - _MAX_RENGLONES} mas (--formato json los trae todos)", t.GRIS))
         lineas.append("")
 
     # --- supresiones ------------------------------------------------------
@@ -502,10 +547,14 @@ def reporte_texto(
     lineas.append(
         t(
             f"  herramienta={manifiesto.get('herramienta', 'baremo')} "
-            f"version={version} python={manifiesto.get('python', 'n/d')}",
+            f"version={version} python={manifiesto.get('python', 'n/d')} "
+            f"umbral_cobertura={manifiesto.get('umbral_cobertura', nota.umbral_cobertura)} "
+            f"minimo={manifiesto.get('minimo', 'n/d')}",
             t.GRIS,
         )
     )
+    for clave, valor in (manifiesto.get("convenciones") or {}).items():
+        lineas.append(t(f"  convencion {clave}={valor}", t.GRIS))
     sondas = manifiesto.get("sondas") or []
     if sondas:
         lineas.append(t(f"  sondas={len(sondas)}", t.GRIS))
@@ -528,19 +577,26 @@ def reporte_texto(
             lineas.append(t(f"    {clave} = {corto}", t.GRIS))
     lineas.append("")
 
-    # --- los dos numeros --------------------------------------------------
+    # --- la cuenta completa -----------------------------------------------
     lineas.append(regla)
-    izq = "CUMPLIMIENTO"
-    der = "COBERTURA"
-    ancho_col = max(28, len(izq) + 4)
-    lineas.append(t(f"  {izq.ljust(ancho_col)}{der}", t.NEGRITA))
+    ancho = 23
+    lineas.append(t(
+        f"  {'CUMPLIMIENTO'.ljust(ancho)}x  {'COBERTURA'.ljust(ancho)}=  DEMOSTRADO", t.NEGRITA))
     if nota.publicable:
-        valor_izq = _pct(nota.cumplimiento, 1)
-        pintado_izq = t.por_ratio(valor_izq.ljust(ancho_col), nota.cumplimiento, 0.80)
+        cumplimiento = t.por_ratio(_pct(nota.cumplimiento).ljust(ancho + 3), nota.cumplimiento, 0.80)
     else:
-        pintado_izq = t("RETENIDO".ljust(ancho_col), t.AMBAR)
-    pintado_der = t.por_ratio(_pct(nota.cobertura, 1), nota.cobertura, nota.umbral_cobertura)
-    lineas.append(t(f"  {pintado_izq}{pintado_der}", t.NEGRITA))
+        cumplimiento = t("RETENIDO".ljust(ancho + 3), t.AMBAR)
+    cobertura = t.por_ratio(_pct(nota.cobertura).ljust(ancho + 3), nota.cobertura, nota.umbral_cobertura)
+    minimo = manifiesto.get("minimo") or 0
+    demostrado = t.por_ratio(_pct(nota.demostrado), nota.demostrado, minimo or 0.80)
+    lineas.append(t(f"  {cumplimiento}{cobertura}{demostrado}", t.NEGRITA))
+    for izq, centro, der in (
+        ("de lo que se miro,", "de lo declarado,", "de lo declarado, cuanto"),
+        ("cuanto cumple", "cuanto se miro", "se probo que cumple"),
+    ):
+        lineas.append(t(f"  {izq.ljust(ancho + 3)}{centro.ljust(ancho + 3)}{der}", t.GRIS))
+    if minimo:
+        lineas.append(t(f"  Minimo exigido sobre lo demostrado: {_pct(minimo)}", t.GRIS))
     if not nota.publicable:
         lineas.append("")
         lineas.append(t("  ! CUMPLIMIENTO RETENIDO", t.AMBAR))
@@ -650,7 +706,7 @@ def _panel_numero(
         color = COLOR_AMBAR
     else:
         color = _color_ratio(valor, umbral)
-        cuerpo = f'<div class="valor" style="color:{color}">{_e(_pct(valor, 1))}</div>'
+        cuerpo = f'<div class="valor" style="color:{color}">{_e(_pct(valor))}</div>'
         ancho = 0.0 if valor is None else max(0.0, min(1.0, valor)) * 100
     return (
         '<div class="panel">'
@@ -714,6 +770,11 @@ def _html_check(check: ResultadoCheck, nota_check: NotaCheck, umbral: float) -> 
         f'<span class="cifra" style="color:{COLOR_GRIS}">'
         f'<b>{c[Veredicto.NO_MEDIBLE.value]}</b> no medible</span>'
     )
+    if c[Veredicto.NO_APLICA.value]:
+        cifras += (
+            f'<span class="cifra" style="color:{COLOR_DIM}">'
+            f'<b>{c[Veredicto.NO_APLICA.value]}</b> no aplica</span>'
+        )
     color_cump = _color_ratio(nota_check.cumplimiento, 0.80)
     color_cob = _color_ratio(nota_check.cobertura, umbral)
     return (
@@ -726,7 +787,7 @@ def _html_check(check: ResultadoCheck, nota_check: NotaCheck, umbral: float) -> 
         f'<span class="cifra" style="color:{color_cump}">'
         f"<b>{_e(_pct(nota_check.cumplimiento))}</b> cumpl.</span>"
         f'<span class="cifra" style="color:{color_cob}">'
-        f"<b>{_e(_pct(nota_check.cobertura))}</b> cob.</span>"
+        f"<b>{_e(_pct(nota_check.cobertura, '-'))}</b> cob.</span>"
         "</summary>"
         f'<div class="cuerpo">'
         + ("".join(_html_subcheck(s) for s in check.subchecks) or
@@ -735,9 +796,17 @@ def _html_check(check: ResultadoCheck, nota_check: NotaCheck, umbral: float) -> 
     )
 
 
-def _html_alcance(nota: Nota) -> str:
+def _html_alcance(nota: Nota, checks: Sequence[ResultadoCheck]) -> str:
     a = nota.alcance
     omitido = a.omitido_sin_declarar
+    no_aplica = "".join(
+        f"<div><code>{_e(c)}</code> &mdash; <span class='dim'>{_e(m)}</span></div>"
+        for c, m in a.no_aplica.items()
+    ) + "".join(
+        f'<div style="color:{COLOR_AMBAR}"><code>{_e(c)}</code> s&iacute; se pudo medir en '
+        f"{_e(s)}: cuenta igual</div>"
+        for c, s in _desmentidos(nota, checks)
+    )
     filas = [
         '<table><tbody>',
         f'<tr><th>Declarado</th><td class="num">{len(a.declarado)}</td>'
@@ -753,6 +822,8 @@ def _html_alcance(nota: Nota) -> str:
             or "&mdash;"
         )
         + "</td></tr>",
+        f'<tr><th>No aplica</th><td class="num">{len(a.no_aplica)}</td>'
+        f'<td>{no_aplica or "&mdash;"}</td></tr>',
         f'<tr><th style="color:{COLOR_AMBAR}">Omitido sin declarar</th>'
         f'<td class="num">{len(omitido)}</td><td>'
         + (
@@ -837,7 +908,7 @@ def reporte_html(
 ) -> str:
     """Pagina HTML autocontenida (CSS embebido, sin CDNs), tema oscuro.
 
-    Arriba, los dos numeros lado a lado. Si el cumplimiento esta retenido, en su lugar
+    Arriba, la cuenta completa lado a lado. Si el cumplimiento esta retenido, en su lugar
     aparece RETENIDO y un banner ambar con el motivo. Cada check es colapsable y muestra
     sus sub-checks con veredicto, motivo y evidencias.
     """
@@ -855,18 +926,27 @@ def reporte_html(
         "Cumplimiento",
         nota.cumplimiento,
         0.80,
-        "Proporcional: cada sujeto corregido cuenta.",
+        "De lo que se miró, cuánto cumple. Proporcional: cada sujeto corregido cuenta.",
         retenido=retenido,
     )
     panel_cobertura = _panel_numero(
         "Cobertura",
         nota.cobertura,
         nota.umbral_cobertura,
-        f"Umbral para publicar: {_pct(nota.umbral_cobertura)}.",
+        f"De lo declarado, cuánto se miró. Umbral para publicar: {_pct(nota.umbral_cobertura)}.",
+    )
+    minimo = manifiesto.get("minimo") or 0
+    panel_demostrado = _panel_numero(
+        "Demostrado",
+        nota.demostrado,
+        minimo or 0.80,
+        "Cumplimiento × cobertura: no puede subir por mirar menos."
+        + (f" Mínimo exigido: {_pct(minimo)}." if minimo else ""),
     )
 
     cuerpo_checks = (
-        "".join(_html_check(ch, _nota_para(ch, indice), nota.umbral_cobertura) for ch in checks)
+        "".join(
+            _html_check(ch, _nota_para(ch, indice, nota), nota.umbral_cobertura) for ch in checks)
         or '<p class="vacio">Ningun check produjo resultados.</p>'
     )
 
@@ -895,15 +975,15 @@ def reporte_html(
     <div class="dim">{generado}</div>
   </header>
 
-  <p class="tesis">Un modelo de madurez cuyo numero mejora al mirar menos no esta midiendo
-  madurez. Por eso este informe publica <strong>dos</strong> numeros: el cumplimiento nunca
-  se muestra sin la cobertura que lo sostiene.</p>
+  <p class="tesis">Un modelo de madurez cuyo número mejora al mirar menos no está midiendo
+  madurez. Por eso el cumplimiento nunca se muestra sin la cobertura que lo sostiene, y lo que
+  se compara con el mínimo es su producto: lo demostrado.</p>
 
-  <section class="numeros">{panel_cumplimiento}{panel_cobertura}</section>
+  <section class="numeros">{panel_cumplimiento}{panel_cobertura}{panel_demostrado}</section>
   {banner}
 
   <h2>Alcance</h2>
-  {_html_alcance(nota)}
+  {_html_alcance(nota, checks)}
 
   <h2>Checks</h2>
   {cuerpo_checks}

@@ -4,8 +4,8 @@ Tesis: un modelo de madurez cuyo numero mejora al mirar menos no esta midiendo m
 
 De ahi las cuatro decisiones que definen el paquete:
   1. Ante la duda NO se aprueba: existe el veredicto NO_MEDIBLE y no promedia.
-  2. La nota son DOS numeros - cumplimiento y cobertura. Sin cobertura suficiente el
-     cumplimiento se RETIENE, no se publica.
+  2. La nota se publica completa: cumplimiento x cobertura = demostrado. Sin cobertura
+     suficiente el cumplimiento se RETIENE, y la compuerta mira lo demostrado.
   3. Alcance, version de la herramienta y supresiones son datos DECLARADOS y visibles.
   4. La puntuacion es PROPORCIONAL: corregir 58 de 59 sujetos sube la nota.
 
@@ -19,7 +19,7 @@ Uso como herramienta:
 """
 from __future__ import annotations
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 from baremo.model import (
     Alcance,
@@ -38,6 +38,7 @@ from baremo.report import (
 )
 from baremo.scoring import (
     UMBRAL_COBERTURA_POR_DEFECTO,
+    Casilla,
     Nota,
     NotaCheck,
     puntuar,
@@ -53,6 +54,7 @@ __all__ = [
     "Supresion",
     "Veredicto",
     # puntuacion
+    "Casilla",
     "Nota",
     "NotaCheck",
     "UMBRAL_COBERTURA_POR_DEFECTO",

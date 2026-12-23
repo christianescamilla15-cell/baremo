@@ -1,12 +1,14 @@
 {
   "resumen": {
-    "cobertura": 0.9545,
-    "cumplimiento": 0.6032,
+    "cobertura": 0.9219,
+    "cumplimiento": 0.6021,
+    "demostrado": 0.5551,
     "publicable": true,
     "totales": {
       "checks": 16,
       "cumple": 27,
       "medibles": 42,
+      "no_aplica": 0,
       "no_cumple": 15,
       "no_medible": 2,
       "subchecks": 44,

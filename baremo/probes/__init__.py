@@ -30,6 +30,7 @@ from typing import ClassVar
 from baremo.model import Evidencia, ResultadoCheck, ResultadoSubcheck, Veredicto
 
 __all__ = [
+    "CONVENCIONES",
     "REGISTRO",
     "registrar",
     "Sonda",
@@ -90,6 +91,14 @@ LIMITE_ARCHIVOS: int = 20_000
 #: Tope por archivo (bytes). Por encima, no se lee.
 LIMITE_BYTES_ARCHIVO: int = 2 * 1024 * 1024
 
+#: Convenciones que una organización puede cambiar en `baremo.yml` sin tocar código, con su tipo.
+#: Se imprimen en el manifiesto del informe.
+CONVENCIONES: dict[str, type] = {
+    "artefactos_gitignore": list,     # lo que .gitignore debe excluir
+    "mapa_de_reglas": str,            # dónde está la tabla regla -> prueba
+    "min_caracteres_readme": int,     # contenido útil mínimo de un README
+}
+
 
 def _es_texto(ruta: Path) -> bool:
     """¿Vale la pena intentar leer este archivo como texto?"""
@@ -107,8 +116,12 @@ def _es_texto(ruta: Path) -> bool:
 
 
 def _recorrer(raiz: Path, limite: int) -> Iterator[Path]:
-    """Recorre `raiz` podando los directorios ignorados."""
+    """Recorre `raiz` podando los directorios ignorados y los entornos virtuales de Python
+    (cualquier carpeta con `pyvenv.cfg`, se llame como se llame)."""
     for base, dirs, nombres in os.walk(raiz, followlinks=False):
+        if "pyvenv.cfg" in nombres and Path(base) != raiz:
+            dirs.clear()
+            continue
         dirs[:] = sorted(
             d for d in dirs
             if d not in DIRECTORIOS_IGNORADOS and not d.endswith(".egg-info")
@@ -153,6 +166,7 @@ class Contexto:
 
     _archivos: list[Path] | None = field(default=None, init=False, repr=False, compare=False)
     _truncado: bool = field(default=False, init=False, repr=False, compare=False)
+    _relativas: dict[Path, str] = field(default_factory=dict, init=False, repr=False, compare=False)
 
     # -- estado del barrido -------------------------------------------------
 
@@ -182,11 +196,18 @@ class Contexto:
     # -- utilidades ---------------------------------------------------------
 
     def rel(self, ruta: Path) -> str:
-        """Ruta relativa al sujeto, en formato posix. La raíz se reporta como '.'."""
-        try:
-            return ruta.resolve().relative_to(self.ruta_repo.resolve()).as_posix()
-        except (ValueError, OSError):
-            return ruta.as_posix()
+        """Ruta relativa al sujeto, en formato posix. La raíz se reporta como '.'.
+
+        Se memoriza: resolver enlaces cuesta varias llamadas al sistema por archivo y cada
+        sonda pregunta por los mismos archivos."""
+        relativa = self._relativas.get(ruta)
+        if relativa is None:
+            try:
+                relativa = ruta.resolve().relative_to(self.ruta_repo.resolve()).as_posix()
+            except (ValueError, OSError):
+                relativa = ruta.as_posix()
+            self._relativas[ruta] = relativa
+        return relativa
 
     def buscar(self, patrones: Sequence[str]) -> list[Path]:
         """Archivos que casan con alguno de los patrones.

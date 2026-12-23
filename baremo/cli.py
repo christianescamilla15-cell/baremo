@@ -7,19 +7,20 @@
     baremo explicar <SUBCHECK_ID>
 
 Flujo de `evaluar`:
-    carga config -> resuelve sujetos -> corre TODAS las sondas del registro sobre CADA
-    sujeto -> aplica supresiones -> puntua -> construye manifiesto -> reporta.
+    carga y valida config -> resuelve sujetos -> corre TODAS las sondas del registro sobre
+    CADA sujeto -> aplica «no aplica» y supresiones -> puntua -> manifiesto -> reporta.
 
 Codigos de salida (el detalle importa: es el contrato con el pipeline):
-    0  informe publicable y cumplimiento >= --minimo.
-    1  informe publicable pero el cumplimiento queda por debajo de --minimo.
+    0  informe publicable y lo DEMOSTRADO >= --minimo.
+    1  informe publicable pero lo demostrado queda por debajo de --minimo.
     2  informe NO PUBLICABLE por cobertura insuficiente. No es 0 a proposito: un
        reporte que no midio no puede "pasar" en silencio. Esta es la regla que
        distingue a Baremo de un scorecard que premia mirar menos.
     3  error de operacion (config ilegible, sujeto inexistente, id desconocido).
     64 uso incorrecto de la linea de comandos (argparse), para no confundirlo con el 2.
 
-Formato de `baremo.yml` (todo opcional):
+Formato de `baremo.yml` (todo opcional; una clave que no este aqui es un error, no un
+silencio: una opcion mal escrita que se ignora hace creer que se configuro algo):
 
     version: 1
     sujetos:                      # rutas a evaluar; equivalen a los argumentos posicionales
@@ -30,23 +31,27 @@ Formato de `baremo.yml` (todo opcional):
       declarado: [servicio-a, <app>-web, servicio-b]   # lo que se PRETENDE medir
       excluido:
         servicio-b: "congelado; se retira en el trimestre"
+      no_aplica:                  # control o sub-check que aqui no tiene sentido, con motivo
+        api.openapi-documentada: "herramienta de linea de comandos: no expone una API"
     umbral_cobertura: 0.80
-    minimo: 0.70
+    minimo: 0.70                  # se compara con lo DEMOSTRADO (cumplimiento x cobertura)
     supresiones: ./supresiones.yml
-    pesos:                        # ajuste del peso de un check concreto
-      CI-01: 2.0
+    pesos:                        # ajuste del peso de un control concreto; mayor que 0
+      ci: 2.0
 
 Formato de `supresiones.yml`:
 
     supresiones:
-      - subcheck: CI-01.firma
+      - subcheck: VCS_CODEOWNERS
         sujeto: <app>-web         # ausente o "*" = todos los sujetos
         justificacion: "..."
         vence: 2026-12-31
         autorizada_por: "<rol>"
 
-Una supresion sólo convierte un NO_CUMPLE en SUPRIMIDO. Nunca tapa un NO_MEDIBLE:
-declarar que se acepta no poder medir seria reabrir el agujero que este modelo cierra.
+Las dos excepciones son simetricas y ninguna invade a la otra:
+  - una supresion solo convierte un NO_CUMPLE en SUPRIMIDO; nunca tapa un NO_MEDIBLE.
+  - «no aplica» solo convierte un NO_MEDIBLE en NO_APLICA; si la sonda si pudo medir, la
+    declaracion queda desmentida en el informe y el resultado cuenta igual.
 """
 from __future__ import annotations
 
@@ -56,11 +61,12 @@ import hashlib
 import importlib
 import inspect
 import json
+import math
 import os
 import pkgutil
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -77,6 +83,7 @@ from baremo.model import (
     Supresion,
     Veredicto,
 )
+from baremo.probes import CONVENCIONES, Contexto
 from baremo.report import reporte_html, reporte_json, reporte_texto
 from baremo.scoring import UMBRAL_COBERTURA_POR_DEFECTO, Nota, puntuar
 
@@ -102,6 +109,9 @@ _METODOS_EJECUCION: tuple[str, ...] = (
 _ATRIBUTOS_CATALOGO: tuple[str, ...] = (
     "subchecks", "SUBCHECKS", "catalogo", "CATALOGO", "descripciones", "DESCRIPCIONES",
 )
+
+# Sub-check con el que se reporta que la sonda no pudo correr.
+SUFIJO_EJECUCION: str = ".ejecucion"
 
 # Directorios que no aportan a la huella de un sujeto.
 _DIRS_IGNORADOS: frozenset[str] = frozenset({
@@ -139,13 +149,12 @@ class SondaRegistrada:
                 return metodo
         return self.objeto if callable(self.objeto) else None
 
-    convenciones: dict = field(default_factory=dict)
-
-    def correr(self, sujeto: str, ruta: Path) -> ResultadoCheck:
+    def correr(self, sujeto: str, ruta: Path, contexto: Contexto | None = None) -> ResultadoCheck:
         """Ejecuta la sonda sobre un sujeto y normaliza lo que devuelva.
 
         Si la sonda falla, el resultado es NO_MEDIBLE con el error como motivo: una
-        sonda rota baja la COBERTURA, jamas aprueba por defecto.
+        sonda rota baja la COBERTURA, jamas aprueba por defecto. `contexto` permite que
+        todas las sondas de un sujeto compartan un solo recorrido del arbol.
         """
         funcion = self._invocable()
         if funcion is None:
@@ -154,14 +163,9 @@ class SondaRegistrada:
             )
         # Las sondas del registro reciben un Contexto; se mantienen los fallbacks a
         # ruta por compatibilidad con sondas de terceros mas simples.
-        intentos = []
-        try:
-            from baremo.probes import Contexto
-            intentos.append(Contexto(ruta_repo=Path(ruta), nombre_sujeto=sujeto,
-                                     convenciones=dict(self.convenciones)))
-        except Exception:  # noqa: BLE001 - si no hay Contexto, se prueba con la ruta
-            pass
-        intentos.extend([Path(ruta), str(ruta)])
+        intentos: list[Any] = [
+            contexto or Contexto(ruta_repo=Path(ruta), nombre_sujeto=sujeto), Path(ruta), str(ruta),
+        ]
 
         ultimo_error: Exception | None = None
         for argumento in intentos:
@@ -189,7 +193,7 @@ class SondaRegistrada:
     def _no_medible(self, sujeto: str, motivo: str) -> ResultadoCheck:
         return self._envoltorio([
             ResultadoSubcheck(
-                id=f"{self.id}.ejecucion",
+                id=f"{self.id}{SUFIJO_EJECUCION}",
                 descripcion=f"Ejecucion de la sonda {self.id}",
                 veredicto=Veredicto.NO_MEDIBLE,
                 evidencias=[Evidencia(fuente=f"sonda:{self.id}", extracto=motivo)],
@@ -216,9 +220,16 @@ class SondaRegistrada:
             return self._no_medible(
                 sujeto, f"la sonda devolvio un tipo no reconocido: {type(crudo).__name__}"
             )
+        if not check.subchecks:
+            # Una lista vacia no es "todo bien": es una sonda que no dijo que miro.
+            return self._no_medible(sujeto, "la sonda no emitio ningun sub-check")
         for sub in check.subchecks:
             if not sub.sujeto:
                 sub.sujeto = sujeto
+            elif sub.sujeto != sujeto and not sub.sujeto.startswith(f"{sujeto}/"):
+                # El nombre del repositorio va siempre delante: de ahi sale su casilla, y
+                # una supresion no puede tapar el elemento homonimo de otro repositorio.
+                sub.sujeto = f"{sujeto}/{sub.sujeto}"
         return check
 
 
@@ -337,9 +348,11 @@ class Config:
     sujetos: list[tuple[str, Path]] = field(default_factory=list)
     declarado: list[str] = field(default_factory=list)
     excluido: dict[str, str] = field(default_factory=dict)
+    no_aplica: dict[str, str] = field(default_factory=dict)
     umbral_cobertura: float = UMBRAL_COBERTURA_POR_DEFECTO
     minimo: float = 0.0
     pesos: dict[str, float] = field(default_factory=dict)
+    convenciones: dict[str, object] = field(default_factory=dict)
     supresiones: Path | None = None
 
 
@@ -367,14 +380,78 @@ def _nombre_de_ruta(ruta: Path) -> str:
     return ruta.name or str(ruta)
 
 
+#: Version del formato de `baremo.yml` que esta herramienta sabe leer.
+VERSION_CONFIG: int = 1
+_CLAVES_RAIZ: tuple[str, ...] = (
+    "version", "sujetos", "alcance", "umbral_cobertura", "minimo", "pesos", "convenciones",
+    "supresiones",
+)
+_CLAVES_ALCANCE: tuple[str, ...] = ("declarado", "excluido", "no_aplica")
+_CLAVES_SUJETO: tuple[str, ...] = ("nombre", "ruta")
+_CLAVES_SUPRESION: tuple[str, ...] = (
+    "subcheck", "sujeto", "justificacion", "vence", "autorizada_por",
+)
+
+
+def _pista(desconocida: str, conocidas: Iterable[str]) -> str:
+    parecidas = difflib.get_close_matches(desconocida, list(conocidas), n=1, cutoff=0.6)
+    return f"; quiza buscabas '{parecidas[0]}'" if parecidas else ""
+
+
+def _solo_claves(datos: Mapping[Any, Any], conocidas: Sequence[str], donde: str) -> None:
+    """Una clave que no se conoce es un error: ignorarla haria creer que se configuro algo."""
+    for clave in datos:
+        if clave not in conocidas:
+            raise ErrorDeOperacion(
+                f"{donde}: no conozco la clave '{clave}'{_pista(str(clave), conocidas)}. "
+                f"Se admiten: {', '.join(conocidas)}"
+            )
+
+
+def _mapa(valor: Any, donde: str) -> dict[str, Any]:
+    if valor is None:
+        return {}
+    if not isinstance(valor, Mapping):
+        raise ErrorDeOperacion(f"{donde} debe ser un mapa")
+    return {str(k): v for k, v in valor.items()}
+
+
+def _numero(valor: Any, donde: str) -> float:
+    if isinstance(valor, bool) or not isinstance(valor, (int, float)) or not math.isfinite(valor):
+        raise ErrorDeOperacion(f"{donde} debe ser un numero, no {valor!r}")
+    return float(valor)
+
+
+def _proporcion(valor: Any, donde: str) -> float:
+    numero = _numero(valor, donde)
+    if not 0 <= numero <= 1:
+        raise ErrorDeOperacion(f"{donde} va de 0 a 1 (80 % se escribe 0.80), no {valor!r}")
+    return numero
+
+
+def _motivos(valor: Any, donde: str) -> dict[str, str]:
+    """Un mapa nombre -> motivo escrito. Sin motivo no hay declaracion: es una omision."""
+    if isinstance(valor, list):
+        raise ErrorDeOperacion(f"{donde} debe ser un mapa nombre -> motivo declarado")
+    motivos = {k: str(v or "").strip() for k, v in _mapa(valor, donde).items()}
+    for nombre, motivo in motivos.items():
+        if not motivo:
+            raise ErrorDeOperacion(f"{donde}: falta el motivo de '{nombre}'")
+    return motivos
+
+
 def _sujetos_de_config(datos: Mapping[str, Any], base: Path) -> list[tuple[str, Path]]:
+    entradas = datos.get("sujetos") or []
+    if not isinstance(entradas, list):
+        raise ErrorDeOperacion("'sujetos' debe ser una lista de rutas")
     sujetos: list[tuple[str, Path]] = []
-    for entrada in datos.get("sujetos") or []:
+    for entrada in entradas:
         if isinstance(entrada, str):
             ruta = (base / entrada).resolve()
             sujetos.append((_nombre_de_ruta(ruta), ruta))
         elif isinstance(entrada, Mapping):
-            cruda = entrada.get("ruta") or entrada.get("path")
+            _solo_claves(entrada, _CLAVES_SUJETO, "'sujetos'")
+            cruda = entrada.get("ruta")
             if not cruda:
                 raise ErrorDeOperacion(f"sujeto sin 'ruta' en la configuracion: {entrada!r}")
             ruta = (base / str(cruda)).resolve()
@@ -384,8 +461,22 @@ def _sujetos_de_config(datos: Mapping[str, Any], base: Path) -> list[tuple[str, 
     return sujetos
 
 
+def _convenciones(valor: Any) -> dict[str, object]:
+    convenciones = _mapa(valor, "'convenciones'")
+    _solo_claves(convenciones, tuple(CONVENCIONES), "'convenciones'")
+    for clave, dato in convenciones.items():
+        tipo = CONVENCIONES[clave]
+        if not isinstance(dato, tipo) or isinstance(dato, bool):
+            raise ErrorDeOperacion(f"'convenciones.{clave}' debe ser de tipo {tipo.__name__}")
+    return convenciones
+
+
 def cargar_config(ruta_config: Path | None, rutas_cli: Sequence[str]) -> Config:
-    """Combina el archivo de configuracion con lo indicado en la linea de comandos."""
+    """Combina el archivo de configuracion con lo indicado en la linea de comandos.
+
+    Valida la forma del archivo completo antes de medir nada. Los ids de controles que
+    aparecen en `pesos` y `no_aplica` se comprueban despues, contra el registro de sondas.
+    """
     cfg = Config()
     base = Path.cwd()
     if ruta_config is not None:
@@ -396,36 +487,40 @@ def cargar_config(ruta_config: Path | None, rutas_cli: Sequence[str]) -> Config:
         base = cfg.ruta.parent
 
     datos = cfg.datos
+    _solo_claves(datos, _CLAVES_RAIZ, str(cfg.ruta.name if cfg.ruta else "configuracion"))
+    if datos.get("version", VERSION_CONFIG) != VERSION_CONFIG:
+        raise ErrorDeOperacion(
+            f"'version' {datos['version']!r}: esta herramienta lee el formato {VERSION_CONFIG}"
+        )
+
     cfg.sujetos = _sujetos_de_config(datos, base)
     for cruda in rutas_cli:
         ruta = Path(cruda).resolve()
         cfg.sujetos.append((_nombre_de_ruta(ruta), ruta))
 
-    alcance = datos.get("alcance") or {}
-    if not isinstance(alcance, Mapping):
-        raise ErrorDeOperacion("'alcance' debe ser un mapa")
+    alcance = _mapa(datos.get("alcance"), "'alcance'")
+    _solo_claves(alcance, _CLAVES_ALCANCE, "'alcance'")
     declarado = alcance.get("declarado") or []
     if not isinstance(declarado, list):
         raise ErrorDeOperacion("'alcance.declarado' debe ser una lista de nombres")
     cfg.declarado = [str(x) for x in declarado]
-
-    excluido = alcance.get("excluido") or {}
-    if isinstance(excluido, Mapping):
-        cfg.excluido = {str(k): str(v) for k, v in excluido.items()}
-    elif isinstance(excluido, list):
-        # Un excluido sin motivo no es un excluido declarado: se exige el motivo.
-        raise ErrorDeOperacion(
-            "'alcance.excluido' debe ser un mapa sujeto -> motivo declarado"
-        )
+    cfg.excluido = _motivos(alcance.get("excluido"), "'alcance.excluido'")
+    cfg.no_aplica = _motivos(alcance.get("no_aplica"), "'alcance.no_aplica'")
 
     if "umbral_cobertura" in datos:
-        cfg.umbral_cobertura = float(datos["umbral_cobertura"])
+        cfg.umbral_cobertura = _proporcion(datos["umbral_cobertura"], "'umbral_cobertura'")
     if "minimo" in datos:
-        cfg.minimo = float(datos["minimo"])
+        cfg.minimo = _proporcion(datos["minimo"], "'minimo'")
 
-    pesos = datos.get("pesos") or {}
-    if isinstance(pesos, Mapping):
-        cfg.pesos = {str(k): float(v) for k, v in pesos.items()}
+    for control, peso in _mapa(datos.get("pesos"), "'pesos'").items():
+        cfg.pesos[control] = _numero(peso, f"'pesos.{control}'")
+        if cfg.pesos[control] <= 0:
+            # Un peso de 0 apagaria el control sin decir por que.
+            raise ErrorDeOperacion(
+                f"'pesos.{control}' debe ser mayor que 0; si el control no tiene sentido aqui, "
+                "declaralo en 'alcance.no_aplica' con su motivo"
+            )
+    cfg.convenciones = _convenciones(datos.get("convenciones"))
 
     if datos.get("supresiones"):
         cfg.supresiones = (base / str(datos["supresiones"])).resolve()
@@ -436,10 +531,27 @@ def cargar_config(ruta_config: Path | None, rutas_cli: Sequence[str]) -> Config:
     return cfg
 
 
+def _validar_ids(config: Config, sondas: Sequence[SondaRegistrada]) -> None:
+    """Los controles nombrados en la configuracion deben existir en el registro."""
+    controles = [s.id for s in sondas]
+    subchecks = [c for s in sondas for c in _catalogo_de(s)]
+    for donde, ids, conocidos in (
+        ("'pesos'", config.pesos, controles),
+        ("'alcance.no_aplica'", config.no_aplica, [*controles, *subchecks]),
+    ):
+        for desconocido in (i for i in ids if i not in conocidos):
+            raise ErrorDeOperacion(
+                f"{donde}: no hay ningun control con el id '{desconocido}'"
+                f"{_pista(desconocido, conocidos)}. Usa 'baremo sondas' para ver el registro"
+            )
+
+
 # ===========================================================================
 # Supresiones
 # ===========================================================================
 def _fecha(valor: Any, contexto: str) -> date:
+    if isinstance(valor, datetime):     # YAML lee «2026-12-31 00:00:00» como fecha con hora
+        return valor.date()
     if isinstance(valor, date):
         return valor
     if isinstance(valor, str):
@@ -457,7 +569,8 @@ def cargar_supresiones(ruta: Path | None) -> list[Supresion]:
     if not ruta.is_file():
         raise ErrorDeOperacion(f"no existe el archivo de supresiones: {ruta}")
     datos = _leer_yaml(ruta)
-    crudas = datos.get("supresiones", datos.get("suppressions", []))
+    _solo_claves(datos, ("supresiones",), ruta.name)
+    crudas = datos.get("supresiones") or []
     if not isinstance(crudas, list):
         raise ErrorDeOperacion(f"{ruta}: 'supresiones' debe ser una lista")
 
@@ -465,11 +578,12 @@ def cargar_supresiones(ruta: Path | None) -> list[Supresion]:
     for i, entrada in enumerate(crudas, start=1):
         if not isinstance(entrada, Mapping):
             raise ErrorDeOperacion(f"{ruta}: supresion #{i} no es un mapa")
-        subcheck = str(entrada.get("subcheck") or entrada.get("subcheck_id") or "").strip()
+        _solo_claves(entrada, _CLAVES_SUPRESION, f"{ruta.name}, supresion #{i}")
+        subcheck = str(entrada.get("subcheck") or "").strip()
         if not subcheck:
             raise ErrorDeOperacion(f"{ruta}: supresion #{i} sin 'subcheck'")
         justificacion = str(entrada.get("justificacion") or "").strip()
-        autoriza = str(entrada.get("autorizada_por") or entrada.get("autoriza") or "").strip()
+        autoriza = str(entrada.get("autorizada_por") or "").strip()
         if not justificacion or not autoriza:
             # Sin justificacion ni responsable, una supresion es un silencio: se rechaza.
             raise ErrorDeOperacion(
@@ -500,12 +614,14 @@ def aplicar_supresiones(
 
     Devuelve (aplicadas, vencidas, vigentes_sin_efecto). Un NO_MEDIBLE nunca se suprime:
     aceptar por escrito que no se puede medir seria justo el agujero que se quiere cerrar.
+    La que nombra un sujeto manda sobre la que vale para todos, sin importar el orden del
+    archivo: quien firma por un caso concreto responde por el.
     """
     aplicadas: list[Supresion] = []
     sin_efecto: list[Supresion] = []
     vencidas: list[Supresion] = [s for s in supresiones if not s.vigente(hoy)]
 
-    for sup in supresiones:
+    for sup in sorted(supresiones, key=lambda s: s.sujeto in ("", "*")):
         if not sup.vigente(hoy):
             continue
         toco = False
@@ -521,6 +637,21 @@ def aplicar_supresiones(
                     toco = True
         (aplicadas if toco else sin_efecto).append(sup)
     return aplicadas, vencidas, sin_efecto
+
+
+def aplicar_no_aplica(checks: Sequence[ResultadoCheck], declarados: Mapping[str, str]) -> None:
+    """Convierte NO_MEDIBLE en NO_APLICA donde se declaro, por escrito, que no tiene sentido.
+
+    Solo cubre lo que no se pudo medir: si hay evidencia, el control si aplica y cuenta. Una
+    sonda que se cayo tampoco se cubre: que falle no dice nada sobre el repositorio.
+    """
+    for check in checks:
+        for sub in check.subchecks:
+            motivo = declarados.get(sub.id) or declarados.get(check.id)
+            if (motivo and sub.veredicto is Veredicto.NO_MEDIBLE
+                    and sub.id != f"{check.id}{SUFIJO_EJECUCION}"):
+                sub.veredicto = Veredicto.NO_APLICA
+                sub.motivo = f"NO APLICA, declarado: {motivo} | la sonda dijo: {sub.motivo}"
 
 
 # ===========================================================================
@@ -609,9 +740,12 @@ def construir_manifiesto(
         "supresiones_declaradas": len(supresiones),
         "umbral_cobertura": config.umbral_cobertura,
         "minimo": config.minimo,
+        "convenciones": dict(config.convenciones),
         "sujetos": detalle_sujetos,
         "sondas": [
-            {"id": s.id, "titulo": s.titulo, "eje": s.eje, "peso": s.peso, "version": s.version}
+            # El peso que se USO en la cuenta, no el de fabrica: si no, el informe mentiria.
+            {"id": s.id, "titulo": s.titulo, "eje": s.eje,
+             "peso": config.pesos.get(s.id, s.peso), "version": s.version}
             for s in sondas
         ],
         "hashes": hashes,
@@ -642,17 +776,21 @@ def _nombres_unicos(sujetos: Sequence[tuple[str, Path]]) -> list[tuple[str, Path
 
 
 def evaluar_sujetos(
-    sondas: Sequence[SondaRegistrada], sujetos: Sequence[tuple[str, Path]]
+    sondas: Sequence[SondaRegistrada],
+    sujetos: Sequence[tuple[str, Path]],
+    convenciones: Mapping[str, object] | None = None,
 ) -> list[ResultadoCheck]:
     """Corre TODAS las sondas sobre CADA sujeto y funde los resultados por check.
 
     Los sub-checks de todos los sujetos conviven en el mismo check: por eso la nota es
-    proporcional y corregir 58 de 59 sujetos sube el numero.
+    proporcional y corregir 58 de 59 sujetos sube el numero. Las sondas de un mismo sujeto
+    comparten el contexto: el arbol se recorre una vez, no una por sonda.
     """
     fundidos: dict[str, ResultadoCheck] = {}
     for nombre, ruta in sujetos:
+        contexto = Contexto(ruta_repo=ruta, nombre_sujeto=nombre, convenciones=dict(convenciones or {}))
         for sonda in sondas:
-            check = sonda.correr(nombre, ruta)
+            check = sonda.correr(nombre, ruta, contexto)
             acumulado = fundidos.get(check.id)
             if acumulado is None:
                 fundidos[check.id] = ResultadoCheck(
@@ -671,6 +809,7 @@ def _construir_alcance(
         declarado=list(dict.fromkeys(config.declarado)),
         medido=list(medidos),
         excluido=dict(config.excluido),
+        no_aplica=dict(config.no_aplica),
     )
 
 
@@ -692,9 +831,9 @@ def comando_evaluar(args: argparse.Namespace) -> int:
     if args.supresiones:
         config.supresiones = Path(args.supresiones).resolve()
     if args.umbral_cobertura is not None:
-        config.umbral_cobertura = float(args.umbral_cobertura)
+        config.umbral_cobertura = args.umbral_cobertura
     if args.minimo is not None:
-        config.minimo = float(args.minimo)
+        config.minimo = args.minimo
     hoy = _fecha(args.hoy, "--hoy") if args.hoy else date.today()
 
     if not config.sujetos:
@@ -711,13 +850,15 @@ def comando_evaluar(args: argparse.Namespace) -> int:
     # Lo declarado como excluido no se mide: es una omision DECLARADA y no penaliza.
     a_medir = [(n, r) for n, r in sujetos if n not in config.excluido]
 
+    # Todo lo que puede estar mal escrito se revisa ANTES de medir: medir tarda.
     sondas = descubrir_sondas()
-    checks = evaluar_sujetos(sondas, a_medir)
-    for check in checks:
-        if check.id in config.pesos:
-            check.peso = config.pesos[check.id]
-
+    _validar_ids(config, sondas)
     supresiones = cargar_supresiones(config.supresiones)
+
+    checks = evaluar_sujetos(sondas, a_medir, config.convenciones)
+    for check in checks:
+        check.peso = config.pesos.get(check.id, check.peso)
+    aplicar_no_aplica(checks, config.no_aplica)
     aplicadas, vencidas, sin_efecto = aplicar_supresiones(checks, supresiones, hoy)
 
     alcance = _construir_alcance(config, [n for n, _ in a_medir])
@@ -759,17 +900,14 @@ def comando_evaluar(args: argparse.Namespace) -> int:
 
 
 def _codigo_de_salida(nota: Nota, minimo: float) -> int:
-    """2 si no es publicable; 1 si no llega al minimo; 0 si pasa.
+    """2 si no es publicable; 1 si lo demostrado no llega al minimo; 0 si pasa.
 
     El 2 va ANTES que el 1 a proposito: si el informe no midio lo suficiente, no hay
     nota que comparar con el minimo. Un pipeline nunca debe leer eso como aprobado.
     """
     if not nota.publicable:
         return SALIDA_NO_PUBLICABLE
-    cumplimiento = nota.cumplimiento
-    if cumplimiento is None or cumplimiento < minimo:
-        return SALIDA_BAJO_MINIMO
-    return SALIDA_OK
+    return SALIDA_OK if nota.alcanza(minimo) else SALIDA_BAJO_MINIMO
 
 
 def comando_sondas(args: argparse.Namespace) -> int:
@@ -863,6 +1001,7 @@ def comando_explicar(args: argparse.Namespace) -> int:
     print("  NO_MEDIBLE  no se pudo determinar. No promedia como aprobado: baja la")
     print("              cobertura, y sin cobertura el cumplimiento no se publica.")
     print("  SUPRIMIDO   excepcion declarada, con justificacion, autor y vencimiento.")
+    print("  NO_APLICA   no se pudo medir y se declaro por escrito que aqui no tiene sentido.")
     return SALIDA_OK
 
 
@@ -878,12 +1017,19 @@ class _Parser(argparse.ArgumentParser):
         raise SystemExit(SALIDA_USO)
 
 
+def _arg_proporcion(texto: str) -> float:
+    try:
+        return _proporcion(float(texto), "el valor")
+    except (ValueError, ErrorDeOperacion) as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
 def construir_parser() -> argparse.ArgumentParser:
     parser = _Parser(
         prog="baremo",
         description=(
-            "Evaluador de madurez de ingenieria. Publica DOS numeros: cumplimiento y "
-            "cobertura. Sin cobertura suficiente el cumplimiento se retiene."
+            "Evaluador de madurez de ingenieria: cumplimiento x cobertura = demostrado. Sin "
+            "cobertura suficiente el cumplimiento se retiene, y la compuerta mira lo demostrado."
         ),
         epilog=(
             "Codigos de salida: 0 publicable y sobre el minimo | 1 bajo el minimo | "
@@ -903,12 +1049,12 @@ def construir_parser() -> argparse.ArgumentParser:
     )
     ev.add_argument("--salida", metavar="ARCHIVO", help="escribe el informe en un archivo")
     ev.add_argument(
-        "--umbral-cobertura", type=float, default=None, metavar="F",
+        "--umbral-cobertura", type=_arg_proporcion, default=None, metavar="F",
         help=f"cobertura minima para publicar el cumplimiento (por defecto: {UMBRAL_COBERTURA_POR_DEFECTO})",
     )
     ev.add_argument(
-        "--minimo", type=float, default=None, metavar="F",
-        help="cumplimiento minimo exigido para salir con 0 (por defecto: 0.0)",
+        "--minimo", type=_arg_proporcion, default=None, metavar="F",
+        help="minimo DEMOSTRADO (cumplimiento x cobertura) para salir con 0 (por defecto: 0.0)",
     )
     ev.add_argument("--sin-color", action="store_true", help="desactiva los colores ANSI")
     ev.add_argument(
