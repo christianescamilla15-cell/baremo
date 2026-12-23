@@ -117,7 +117,7 @@ def test_un_check_sin_datos_no_arrastra_el_promedio_a_cero() -> None:
     """
     con_datos = _check([Veredicto.CUMPLE] * 4, id_check="CHK_A")
     sin_datos = _check([Veredicto.NO_MEDIBLE] * 4, id_check="CHK_B")
-    nota = puntuar([con_datos, sin_datos], _alcance_completo(8))
+    nota = puntuar([con_datos, sin_datos], _alcance_completo(4))
 
     assert nota.checks[1].cumplimiento is None
     assert nota.cumplimiento == pytest.approx(1.0)   # no es 0.5
@@ -333,7 +333,7 @@ def test_un_check_sin_datos_no_consume_su_peso() -> None:
         _alcance_completo(1),
     )
     assert nota.cumplimiento == pytest.approx(1.0)   # sólo el check que midió
-    assert nota.cobertura == pytest.approx(0.5)      # …y la cobertura lo denuncia
+    assert nota.cobertura == pytest.approx(1 / 3)    # …y la cobertura descuenta lo que pesaba
     assert nota.publicable is False
 
 
@@ -361,5 +361,6 @@ def test_sin_checks_no_hay_nota_que_publicar() -> None:
     nota = puntuar([], Alcance())
 
     assert nota.cumplimiento is None
+    assert nota.cobertura == 0.0                     # nada mirado no es «todo cubierto»
     assert nota.publicable is False
     assert nota.motivo_retencion

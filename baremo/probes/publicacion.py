@@ -46,7 +46,7 @@ from baremo.probes._apoyo import (
 )
 from baremo.probes.analisis import ESCANERES
 from baremo.probes.ci import CORREDORES_DE_PRUEBAS
-from baremo.probes.documentacion import PATRONES_LICENCIA, PATRONES_README, RE_ARRANQUE
+from baremo.probes.documentacion import PATRONES_LICENCIA, RE_ARRANQUE, localizar_readme
 from baremo.probes.seguridad import PATRONES_POLITICA, _es_de_terceros
 
 # ==========================================================================
@@ -64,15 +64,6 @@ _DOMINIOS_DE_EJEMPLO = (
     "example.com", "example.org", "example.net", "ejemplo.com", "dominio.com", "domain.com",
     "tu-dominio", "your-domain", "correo.com", "email.com",
 )
-
-
-def localizar_readme(ctx: Contexto) -> Path | None:
-    candidatos = ctx.buscar(PATRONES_README)
-    raiz = [c for c in candidatos if "/" not in ctx.rel(c)]
-    if raiz:
-        return raiz[0]
-    docs = [c for c in candidatos if ctx.rel(c).startswith("docs/")]
-    return docs[0] if docs else None
 
 
 def _enlace_que_resuelve(ctx: Contexto, readme: Path, cuerpo: list[tuple[int, str]],
@@ -154,15 +145,18 @@ def _criterio_licencia(ctx: Contexto, readme: Path, s: Seccion) -> tuple[int, st
 #: id de sub-check -> (elemento, patrón del título, criterio, qué se exige)
 SECCIONES_README: dict[str, tuple[str, re.Pattern[str], Callable[..., tuple[int, str, str] | None], str]] = {
     "README_ARQUITECTURA": (
-        "arquitectura", re.compile(r"(?i)\barquitectura\b|\barchitecture\b|\bdise[ñn]o\b|\bdesign\b"),
+        "arquitectura", re.compile(
+            r"(?i)\barquitectura\b|\barchitecture\b|\bdise[ñn]o\b|\bdesign\b"
+            r"|c[oó]mo (?:funciona|fluye|encaja|est[aá] hecho)|how it (?:works|fits)"),
         _criterio_arquitectura, "un enlace interno que resuelva o un diagrama en línea"),
     "README_EJECUTAR": (
         "ejecutar", re.compile(
             r"(?i)ejecut|instala|\buso\b|\busar\b|arranque|inicio r[aá]pido|primeros pasos"
-            r"|getting started|quick ?start|install|usage|\brun"),
+            r"|pru[eé]bal[oa]|c[oó]rrel[oa]|getting started|quick ?start|install|usage|\brun|\btry it"),
         _criterio_ejecutar, "un comando de instalación o ejecución dentro de un bloque de código"),
     "README_PRUEBAS": (
-        "pruebas", re.compile(r"(?i)\bpruebas?\b|\btests?\b|\btesting\b|\bcalidad\b|\bquality\b"),
+        "pruebas", re.compile(
+            r"(?i)\bpruebas?\b|\bprobad[oa]\b|\btest(?:s|ed|ing)?\b|\bcalidad\b|\bquality\b"),
         _criterio_pruebas, "el comando que corre las pruebas o un enlace interno que resuelva"),
     "README_SEGURIDAD": (
         "seguridad", re.compile(r"(?i)seguridad|security"),
@@ -304,7 +298,7 @@ class SondaReadmeEstandar(Sonda):
             [Evidencia(
                 fuente=ctx.rel(readme),
                 extracto=f"{len(todas)} encabezados leídos, ninguno de {elemento}",
-                detalle=f"título buscado (es/en): {patron.pattern.removeprefix('(?i)')}",
+                detalle=f"se busca en español y en inglés; debajo debe haber {exige}",
             )],
         )
 

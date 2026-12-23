@@ -1,6 +1,8 @@
 """Sondas de publicación (N11): README estándar, licencia y política de seguridad."""
 from __future__ import annotations
 
+import pytest
+
 from baremo.model import Veredicto
 from conftest import BINARIO, medir, por_sujeto, texto_de
 
@@ -90,6 +92,34 @@ def test_aprueban_no_es_una_seccion_de_pruebas(repo) -> None:
     check = medir(README, repo(archivos))
     assert por_sujeto(check)["demo/readme:pruebas"] is Veredicto.NO_CUMPLE
     assert "ninguno de pruebas" in texto_de(check)
+
+
+OTROS_TITULOS = {
+    "español": ("Cómo funciona", "Pruébalo", "Cómo está probado"),
+    "inglés": ("How it works", "Try it", "How it is tested"),
+}
+
+
+@pytest.mark.parametrize("idioma", OTROS_TITULOS)
+def test_una_seccion_vale_por_lo_que_dice_y_no_por_como_se_titula(repo, idioma: str) -> None:
+    """Regresión: a un README con «Pruébalo» y «Cómo está probado» se le negaban las dos secciones."""
+    texto = README_COMPLETO
+    for antes, ahora in zip(("Arquitectura", "Cómo ejecutar", "Pruebas"), OTROS_TITULOS[idioma], strict=True):
+        assert texto.count(f"## {antes}\n") == 1
+        texto = texto.replace(f"## {antes}\n", f"## {ahora}\n")
+    check = medir(README, repo(dict(ARCHIVOS_COMPLETOS, **{"README.md": texto})))
+    assert set(por_sujeto(check).values()) == {Veredicto.CUMPLE}, texto_de(check)
+
+
+@pytest.mark.parametrize("idioma", OTROS_TITULOS)
+def test_el_titulo_reconocido_sin_nada_verificable_debajo_no_acredita(repo, idioma: str) -> None:
+    """Control negativo del anterior: reconocer más títulos no regala la sección."""
+    cuerpo = "".join(f"## {titulo}\nEstá muy bien hecho.\n\n" for titulo in OTROS_TITULOS[idioma])
+    check = medir(README, repo(dict(ARCHIVOS_COMPLETOS, **{"README.md": f"# x\n\n{cuerpo}"})))
+    veredictos = por_sujeto(check)
+    for elemento in ("arquitectura", "ejecutar", "pruebas"):
+        assert veredictos[f"demo/readme:{elemento}"] is Veredicto.NO_CUMPLE
+    assert texto_de(check).count("la sección existe") == 3
 
 
 def test_sin_readme_cada_elemento_no_cumple(repo) -> None:

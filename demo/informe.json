@@ -1,0 +1,320 @@
+{
+ "controles": [
+  {
+   "id": "api.openapi-documentada",
+   "titulo": "API documentada operación por operación (OpenAPI)",
+   "subchecks": [
+    {
+     "descripcion": "La operación tiene resumen, respuestas documentadas y esquemas",
+     "veredicto": "CUMPLE",
+     "evidencia": "openapi.yaml · GET /saldo: resumen, respuestas y esquemas"
+    },
+    {
+     "descripcion": "La operación tiene resumen, respuestas documentadas y esquemas",
+     "veredicto": "NO_CUMPLE",
+     "evidencia": "openapi.yaml · respuesta 200 sin description; respuesta 200 sin content ni schema"
+    }
+   ]
+  },
+  {
+   "id": "vcs",
+   "titulo": "Higiene del control de versiones",
+   "subchecks": [
+    {
+     "descripcion": "Existe .gitignore y excluye los artefactos habituales",
+     "veredicto": "CUMPLE",
+     "evidencia": ".gitignore · node_modules/"
+    },
+    {
+     "descripcion": "Existe CODEOWNERS con al menos una regla de propiedad",
+     "veredicto": "NO_CUMPLE",
+     "evidencia": "buscado sin resultado: CODEOWNERS, .github/CODEOWNERS, docs/CODEOWNERS"
+    },
+    {
+     "descripcion": "No hay valores con forma de credencial versionados",
+     "veredicto": "CUMPLE",
+     "evidencia": "14 archivos de texto inspeccionados con 9 patrones de VALOR"
+    },
+    {
+     "descripcion": "La protección de la rama por defecto está declarada",
+     "veredicto": "NO_MEDIBLE",
+     "evidencia": "La protección de la rama por defecto no está declarada en el árbol de trabajo y su estado real vive en la configuración de la forja, accesible sólo con credenciales. Para medirla haría falta una de dos cosas: (a) declararla como archivo versionado —ruleset o branch-protection— o (b) un token de sólo lectura de la forja para consultar la protección efectiva. Se buscó: .github/branch-protection.yml, .github/rulesets/*, archivos *ruleset*, y CODEOWNERS junto a un flujo de pull_request que exija revisión."
+    }
+   ]
+  },
+  {
+   "id": "documentacion",
+   "titulo": "Documentación mínima operable",
+   "subchecks": [
+    {
+     "descripcion": "Existe un README con contenido útil suficiente",
+     "veredicto": "NO_CUMPLE",
+     "evidencia": "README.md · 126 caracteres útiles de 231 totales"
+    },
+    {
+     "descripcion": "El README documenta cómo instalar o ejecutar",
+     "veredicto": "CUMPLE",
+     "evidencia": "README.md · pip install -e ."
+    },
+    {
+     "descripcion": "Hay registro de decisiones de arquitectura",
+     "veredicto": "CUMPLE",
+     "evidencia": "docs/adr/0001-usar-sqlite.md · # ADR 0001 · Usar SQLite"
+    },
+    {
+     "descripcion": "Existe archivo de licencia",
+     "veredicto": "CUMPLE",
+     "evidencia": "LICENSE · MIT License"
+    }
+   ]
+  },
+  {
+   "id": "documentacion.adr",
+   "titulo": "Decisiones de arquitectura registradas como ADR completos",
+   "subchecks": [
+    {
+     "descripcion": "El ADR declara estado, contexto, decisión y consecuencias",
+     "veredicto": "CUMPLE",
+     "evidencia": "docs/adr/0001-usar-sqlite.md · estado «aceptada» · contexto 75 · decisión 65 · consecuencias 88 caracteres útiles"
+    }
+   ]
+  },
+  {
+   "id": "documentacion.arquitectura-c4",
+   "titulo": "Arquitectura documentada con diagramas C4 reales",
+   "subchecks": [
+    {
+     "descripcion": "El nivel C4 tiene al menos un diagrama real (no una plantilla)",
+     "veredicto": "CUMPLE",
+     "evidencia": "docs/arquitectura/README.md · Mermaid C4Context · 2 elementos (2 del nivel) · 1 relaciones"
+    },
+    {
+     "descripcion": "El nivel C4 tiene al menos un diagrama real (no una plantilla)",
+     "veredicto": "NO_CUMPLE",
+     "evidencia": "docs/arquitectura/README.md · Mermaid C4Container · 1 elementos (1 del nivel) · 0 relaciones"
+    },
+    {
+     "descripcion": "El nivel C4 tiene al menos un diagrama real (no una plantilla)",
+     "veredicto": "NO_CUMPLE",
+     "evidencia": "buscado sin resultado: bloque mermaid C4Component, vista Structurizr de componentes"
+    }
+   ]
+  },
+  {
+   "id": "documentacion.licencia",
+   "titulo": "Licencia reconocible y coherente con los manifiestos",
+   "subchecks": [
+    {
+     "descripcion": "El archivo de licencia se reconoce y declara titular cuando lo exige",
+     "veredicto": "CUMPLE",
+     "evidencia": "LICENSE · MIT reconocida por huella del texto de la licencia"
+    },
+    {
+     "descripcion": "El manifiesto del paquete declara la misma licencia que el archivo",
+     "veredicto": "CUMPLE",
+     "evidencia": "pyproject.toml · declara «MIT»"
+    }
+   ]
+  },
+  {
+   "id": "documentacion.politica-de-seguridad",
+   "titulo": "Política de seguridad con canal privado y plazo",
+   "subchecks": [
+    {
+     "descripcion": "La política ofrece un canal privado para reportar vulnerabilidades",
+     "veredicto": "CUMPLE",
+     "evidencia": "SECURITY.md · Escribe a seguridad@saldos.dev con el asunto «Seguridad: <proyecto>»."
+    },
+    {
+     "descripcion": "La política compromete un plazo de respuesta",
+     "veredicto": "NO_CUMPLE",
+     "evidencia": "SECURITY.md · 3 líneas leídas sin plazo"
+    },
+    {
+     "descripcion": "La política no conserva marcadores de plantilla",
+     "veredicto": "NO_CUMPLE",
+     "evidencia": "SECURITY.md · Escribe a seguridad@saldos.dev con el asunto «Seguridad: <proyecto>»."
+    }
+   ]
+  },
+  {
+   "id": "documentacion.readme-estandar",
+   "titulo": "README estándar con insignias y secciones verificables",
+   "subchecks": [
+    {
+     "descripcion": "La insignia de CI apunta a un flujo existente que corre pruebas",
+     "veredicto": "CUMPLE",
+     "evidencia": "README.md · [![ci](https://github.com/x/repo-golden/actions/workflows/ci.yml/badge.svg)](https://x)"
+    },
+    {
+     "descripcion": "La insignia de seguridad apunta a un flujo existente que escanea",
+     "veredicto": "CUMPLE",
+     "evidencia": "README.md · [![ci](https://github.com/x/repo-golden/actions/workflows/ci.yml/badge.svg)](https://x)"
+    },
+    {
+     "descripcion": "La sección de arquitectura apunta a la documentación",
+     "veredicto": "NO_CUMPLE",
+     "evidencia": "README.md · 4 encabezados leídos, ninguno de arquitectura"
+    },
+    {
+     "descripcion": "La sección de ejecución muestra el comando en un bloque de código",
+     "veredicto": "CUMPLE",
+     "evidencia": "README.md · pip install -e ."
+    },
+    {
+     "descripcion": "La sección de pruebas dice cómo correrlas o dónde están",
+     "veredicto": "CUMPLE",
+     "evidencia": "README.md · pytest -q"
+    },
+    {
+     "descripcion": "La sección de seguridad apunta a la política o al canal de reporte",
+     "veredicto": "NO_CUMPLE",
+     "evidencia": "README.md · 4 encabezados leídos, ninguno de seguridad"
+    },
+    {
+     "descripcion": "La sección de licencia nombra la licencia o enlaza el archivo",
+     "veredicto": "CUMPLE",
+     "evidencia": "README.md · MIT."
+    }
+   ]
+  },
+  {
+   "id": "entrega",
+   "titulo": "Entrega y operación del servicio",
+   "subchecks": [
+    {
+     "descripcion": "El servicio se empaqueta como imagen de contenedor",
+     "veredicto": "CUMPLE",
+     "evidencia": "Dockerfile · FROM python:3.12-slim"
+    },
+    {
+     "descripcion": "La imagen declara un usuario de ejecución no privilegiado",
+     "veredicto": "CUMPLE",
+     "evidencia": "Dockerfile · USER app"
+    },
+    {
+     "descripcion": "Hay una comprobación de salud declarada",
+     "veredicto": "CUMPLE",
+     "evidencia": "Dockerfile · HEALTHCHECK CMD python -c 'print(1)'"
+    },
+    {
+     "descripcion": "La infraestructura está declarada como código",
+     "veredicto": "NO_CUMPLE",
+     "evidencia": "buscado sin resultado: *.tf, *.tfvars, *.bicep, cdk.json, cdk.context.json, template.yaml, template.yml, serverless.yml, serverless.yaml, docker-compose*.y*ml, compose.y*ml, Chart.yaml, kustomization.y*ml, *.tfstate.backup, manifiestos apiVersion/kind"
+    }
+   ]
+  },
+  {
+   "id": "entrega.check-que-analiza",
+   "titulo": "Los escaneos de seguridad prueban que analizaron algo",
+   "subchecks": [
+    {
+     "descripcion": "Cada escaneo del job verifica que su reporte tenga resultados",
+     "veredicto": "NO_CUMPLE",
+     "evidencia": ".github/workflows/ci.yml · semgrep scan --config p/default --error"
+    }
+   ]
+  },
+  {
+   "id": "ci",
+   "titulo": "Automatización de integración continua",
+   "subchecks": [
+    {
+     "descripcion": "Hay al menos una definición de pipeline versionada",
+     "veredicto": "CUMPLE",
+     "evidencia": ".github/workflows/ci.yml · definición de pipeline versionada"
+    },
+    {
+     "descripcion": "Algún pipeline invoca un corredor de pruebas",
+     "veredicto": "CUMPLE",
+     "evidencia": ".github/workflows/ci.yml · - run: pytest -q"
+    },
+    {
+     "descripcion": "Las acciones e imágenes están ancladas a versión o SHA",
+     "veredicto": "CUMPLE",
+     "evidencia": ".github/workflows/ci.yml · - uses: actions/checkout@v4"
+    },
+    {
+     "descripcion": "Los pipelines usan referencias a secretos, no literales",
+     "veredicto": "CUMPLE",
+     "evidencia": ".github/workflows/ci.yml · 1 definiciones inspeccionadas · 0 referencias a un almacén de secretos · 0 literales"
+    }
+   ]
+  },
+  {
+   "id": "pruebas.e2e-presente",
+   "titulo": "Pruebas de extremo a extremo que ejercen y afirman",
+   "subchecks": [
+    {
+     "descripcion": "El archivo E2E ejerce el sistema desde fuera y afirma el resultado",
+     "veredicto": "NO_CUMPLE",
+     "evidencia": "buscado sin resultado: e2e/, cypress/, playwright/, acceptance/, *.e2e.*, *.cy.*, *.feature"
+    }
+   ]
+  },
+  {
+   "id": "pruebas.paridad-golden",
+   "titulo": "Paridad contra archivos de referencia (golden)",
+   "subchecks": [
+    {
+     "descripcion": "Una prueba compara la salida contra el archivo de referencia",
+     "veredicto": "CUMPLE",
+     "evidencia": "tests/test_app.py · assert sumar(2, 3) == json.loads(Path('tests/golden/saldo.json').read_text())"
+    }
+   ]
+  },
+  {
+   "id": "pruebas.regla-por-prueba",
+   "titulo": "Cada regla de negocio apunta a pruebas que existen",
+   "subchecks": [
+    {
+     "descripcion": "La regla apunta a pruebas que existen y no se saltan",
+     "veredicto": "CUMPLE",
+     "evidencia": "docs/reglas.md · | R1 | Suma de saldos | `tests/test_app.py::test_suma` |"
+    },
+    {
+     "descripcion": "La regla apunta a pruebas que existen y no se saltan",
+     "veredicto": "NO_CUMPLE",
+     "evidencia": "docs/reglas.md · | R2 | Saldo negativo bloquea | `tests/test_app.py::test_saltada` |"
+    }
+   ]
+  },
+  {
+   "id": "seguridad",
+   "titulo": "Seguridad declarada del repositorio",
+   "subchecks": [
+    {
+     "descripcion": "Existe una política de seguridad publicada",
+     "veredicto": "CUMPLE",
+     "evidencia": "SECURITY.md · # Seguridad"
+    },
+    {
+     "descripcion": "La documentación describe cómo se gestionan excepciones",
+     "veredicto": "NO_CUMPLE",
+     "evidencia": "SECURITY.md · 5 documentos leídos sin describir el proceso"
+    },
+    {
+     "descripcion": "Hay manifiesto de dependencias y escaneo configurado",
+     "veredicto": "NO_CUMPLE",
+     "evidencia": "pyproject.toml · 1 manifiestos de dependencias declarados"
+    },
+    {
+     "descripcion": "Hay configuración de análisis estático de código",
+     "veredicto": "CUMPLE",
+     "evidencia": ".github/workflows/ci.yml · - run: semgrep scan --config p/default --error"
+    }
+   ]
+  },
+  {
+   "id": "seguridad.confidencialidad",
+   "titulo": "Sin datos confidenciales de terceros en el repositorio",
+   "subchecks": [
+    {
+     "descripcion": "Ningún archivo versionado menciona un término de la lista vetada",
+     "veredicto": "NO_MEDIBLE",
+     "evidencia": "No hay lista de términos vetados (variable CONFIDENCIAL_TERMINOS vacía y sin ~/.config/confidencial/terminos.txt): sin lista no se puede afirmar que el repositorio no mencione a un tercero."
+    }
+   ]
+  }
+ ]
+}

@@ -13,36 +13,49 @@ diagnostica una corrida.
 2. La versión se sube en **dos** lugares que una prueba mantiene iguales: `pyproject.toml` y
    `baremo/__init__.py`. Si cambia el catálogo de sondas o la aritmética, sube la versión menor:
    las corridas de versiones distintas no se comparan.
-3. Se registra el cambio en `CHANGELOG.md` y se etiqueta el commit fusionado: `git tag v0.2.0`.
+3. Se registra el cambio en `CHANGELOG.md` y se etiqueta el commit fusionado: `git tag v0.3.0`.
 4. Prueba de humo sobre la versión etiquetada, en un entorno limpio:
 
    ```bash
-   python -m venv /tmp/humo && /tmp/humo/bin/pip install "git+https://github.com/christianescamilla15-cell/baremo@v0.2.0"
-   /tmp/humo/bin/baremo --version            # baremo 0.2.0
+   python -m venv /tmp/humo && /tmp/humo/bin/pip install "git+https://github.com/christianescamilla15-cell/baremo@v0.3.0"
+   /tmp/humo/bin/baremo --version            # baremo 0.3.0
    /tmp/humo/bin/baremo sondas | tail -1     # 16 sonda(s) registrada(s).
    /tmp/humo/bin/baremo evaluar . --formato json --salida /tmp/humo/informe.json; echo $?   # 0, 1 o 2; nunca 3
    ```
 
-## Revertir (ensayado el 2026-11-19)
+## Revertir
 
-Volver a la versión anterior es instalar su etiqueta (o su commit, si aún no tiene etiqueta):
+Volver a la versión anterior es instalar su commit (las versiones 0.1.0 y 0.2.0 no tienen etiqueta):
 
 ```bash
-pip install --force-reinstall "git+https://github.com/christianescamilla15-cell/baremo@v0.1.0"
-baremo --version     # baremo 0.1.0
-baremo sondas        # 5 sonda(s) registrada(s)
+pip install --force-reinstall "git+https://github.com/christianescamilla15-cell/baremo@cfe9b0e"
+baremo --version     # baremo 0.2.0
+baremo sondas        # 16 sonda(s) registrada(s)
 ```
 
-Ensayo del 2026-11-19: se instaló `0.1.0` (commit `fabc53a`) en un entorno aparte, `baremo sondas`
-listó sus 5 sondas y `baremo evaluar` sobre la rama nueva escribió el informe y salió con 0.
-**Las notas de 0.1.0 y 0.2.0 no se comparan**: el catálogo pasó de 5 a 16 sondas.
+Dos cosas cambian al volver a la 0.2.0: `alcance.no_aplica` y `convenciones` no existen y esa versión las ignora
+sin avisar, y `minimo` vuelve a compararse con el cumplimiento. **Las notas de versiones distintas no se
+comparan**: en la 0.2.0 cambió el catálogo de sondas y en la 0.3.0, la cuenta.
+
+## La demo pública
+
+`demo/` es una página estática en https://ch-demo-baremo.vercel.app. Se publica sólo con `tests/test_demo.py` en
+verde: esa prueba compara su informe y su cuenta con los de la herramienta. Para verla en local:
+
+```bash
+python -m http.server 8080 --directory demo     # http://localhost:8080
+```
+
+Si una sonda cambia el informe del ejemplo, la prueba lo dice. Después de revisar la diferencia,
+`BAREMO_REGENERAR_DEMO=1 pytest tests/test_demo.py` lo vuelve a escribir.
 
 ## Diagnóstico
 
 | Síntoma | Causa probable | Qué hacer |
 |---|---|---|
-| Sale con `2` y dice «CUMPLIMIENTO RETENIDO» | La cobertura no alcanzó el umbral: demasiados `NO_MEDIBLE` u omitidos sin declarar | Leer la sección «NO MEDIBLE» del informe: cada motivo dice qué haría falta para medir |
-| Sale con `3` | Configuración ilegible, sujeto inexistente o supresión incompleta | El mensaje de `stderr` nombra el archivo y el campo |
+| Sale con `2` y dice «CUMPLIMIENTO RETENIDO» | La cobertura no alcanzó el umbral: demasiado sin medir, o repositorios declarados que nadie midió | Leer la sección «NO MEDIBLE» del informe: cada motivo dice qué haría falta para medir. Si algo de verdad no aplica, declararlo en `alcance.no_aplica` con su motivo |
+| Sale con `1` aunque el cumplimiento se ve alto | `minimo` se compara con lo demostrado: cumplimiento × cobertura | Corregir lo que reprueba o medir lo que falta; el informe dice cuál de los dos pesa más |
+| Sale con `3` | Configuración ilegible, con una clave o un control que no existe, sujeto inexistente o supresión incompleta | El mensaje de `stderr` nombra el archivo, el campo y lo que esperaba |
 | Sale con `64` | Uso incorrecto de la línea de comandos | `baremo evaluar --help` |
 | Un check aparece con el sub-check `<sonda>.ejecucion` en `NO_MEDIBLE` | La sonda lanzó una excepción (defecto de la sonda) | El motivo trae el tipo y el mensaje de la excepción; reproducir con una prueba en `tests/` |
 | `seguridad.confidencialidad` en `NO_MEDIBLE` | No hay lista de términos (secreto `CONFIDENCIAL_TERMINOS` vacío o sin `~/.config/confidencial/terminos.txt`) | Configurar el secreto del repositorio; nunca versionar la lista |

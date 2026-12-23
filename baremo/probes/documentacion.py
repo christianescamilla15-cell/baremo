@@ -50,6 +50,16 @@ _RE_ENLACE = re.compile(r"\[([^\]]*)\]\([^)]*\)")                         # deja
 _RE_ETIQUETA_HTML = re.compile(r"<[^>]+>")
 
 
+def localizar_readme(ctx: Contexto) -> Path | None:
+    """El README que ve quien llega: el de la raíz y, si hay traducciones, el principal.
+
+    `README.md` manda sobre `README.en.md`; por orden alfabético ganaría la traducción."""
+    candidatos = ctx.buscar(PATRONES_README)
+    raiz = [c for c in candidatos if "/" not in ctx.rel(c)]
+    docs = [c for c in candidatos if ctx.rel(c).startswith("docs/")]
+    return min(raiz or docs, key=lambda c: (c.stem.lower() != "readme", ctx.rel(c)), default=None)
+
+
 def caracteres_utiles(texto: str) -> int:
     """Cuenta el texto que de verdad documenta.
 
@@ -94,23 +104,13 @@ class SondaDocumentacion(Sonda):
     def evaluar(self, ctx: Contexto) -> ResultadoCheck:
         if not ctx.repo_legible:
             return self._sin_sujeto(ctx)
-        readme = self._localizar_readme(ctx)
+        readme = localizar_readme(ctx)
         return self._check([
             self._readme(ctx, readme),
             self._arranque(ctx, readme),
             self._decisiones(ctx),
             self._licencia(ctx),
         ])
-
-    # -- localización -------------------------------------------------------
-
-    def _localizar_readme(self, ctx: Contexto) -> Path | None:
-        candidatos = ctx.buscar(PATRONES_README)
-        raiz = [c for c in candidatos if "/" not in ctx.rel(c)]
-        if raiz:
-            return raiz[0]
-        docs = [c for c in candidatos if ctx.rel(c).startswith("docs/")]
-        return docs[0] if docs else None
 
     # -- DOC_README ---------------------------------------------------------
 

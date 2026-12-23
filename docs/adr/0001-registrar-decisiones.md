@@ -3,7 +3,7 @@
 - Estado: aceptada · Fecha: 2026-11-19
 
 ## Contexto
-Las decisiones importantes de Baremo (por qué dos números, por qué existe `NO_MEDIBLE`, por qué las
+Las decisiones importantes de Baremo (por qué la nota no es un solo número, por qué existe `NO_MEDIBLE`, por qué las
 sondas sólo leen el repositorio) vivían en el README y en los comentarios del código, mezcladas con
 la explicación de uso. Quien llega al repositorio no puede distinguir qué es una decisión y qué es
 un detalle de implementación.

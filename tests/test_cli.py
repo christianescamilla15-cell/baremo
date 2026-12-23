@@ -9,6 +9,7 @@ Se prueba lo que define al producto, no la fontaneria:
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -25,7 +26,8 @@ from baremo.cli import (  # noqa: E402
     descubrir_sondas,
     main,
 )
-from baremo.report import ESQUEMA, ESQUEMA_VERSION  # noqa: E402
+from baremo.report import ESQUEMA, ESQUEMA_VERSION, _a_ascii  # noqa: E402
+from baremo.scoring import porcentaje  # noqa: E402
 
 LLAVES_RAIZ = {
     "esquema",
@@ -36,10 +38,13 @@ LLAVES_RAIZ = {
     "checks",
     "supresiones",
 }
-LLAVES_ALCANCE = {"declarado", "medido", "excluido", "omitido_sin_declarar"}
+LLAVES_ALCANCE = {
+    "declarado", "medido", "excluido", "no_aplica", "no_aplica_desmentido", "omitido_sin_declarar",
+}
 LLAVES_RESUMEN = {
     "cumplimiento",
     "cobertura",
+    "demostrado",
     "umbral_cobertura",
     "publicable",
     "motivo_retencion",
@@ -115,7 +120,8 @@ def test_evaluar_produce_json_con_el_esquema_esperado(repo: Path, tmp_path: Path
 
     # Cada sub-check reportado trae su veredicto y sus evidencias.
     for check in datos["checks"]:
-        assert {"id", "titulo", "eje", "peso", "cumplimiento", "cobertura", "subchecks"} <= set(check)
+        assert {"id", "titulo", "eje", "peso", "cumplimiento", "cobertura", "demostrado",
+                "subchecks"} <= set(check)
         for sub in check["subchecks"]:
             assert {"id", "veredicto", "motivo", "evidencias", "sujeto"} <= set(sub)
 
@@ -166,3 +172,51 @@ def test_el_informe_de_texto_dice_retenido_y_es_ascii(
     assert "servicio-sin-medir" in salida
     salida.encode("ascii")                          # el informe de consola es ASCII puro
     assert "\033[" not in salida                    # --sin-color desactiva los colores
+
+
+def test_el_informe_de_texto_dice_que_corregir_primero_y_donde(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Regresión: la consola contaba cuántos renglones fallaban y no decía cuáles ni dónde."""
+    _, datos = _evaluar_json(tmp_path / "i.json", str(repo), "--umbral-cobertura", "0.1")
+    fallan = [(c["id"], s) for c in datos["checks"] for s in c["subchecks"] if s["veredicto"] == "NO_CUMPLE"]
+    main(["evaluar", str(repo), "--umbral-cobertura", "0.1", "--sin-color"])
+    texto = capsys.readouterr().out
+    bloque = texto.split(f"NO CUMPLE ({len(fallan)}) - ")[1].split("NO MEDIBLE (")[0]
+
+    # Del que más suma al que menos; los que no caben en la consola se cuentan, no se callan.
+    fallan.sort(key=lambda f: -f[1]["por_ganar"])
+    assert len(fallan) > 25 and fallan[0][1]["por_ganar"] > fallan[-1][1]["por_ganar"]
+    filas = re.findall(r"^  \+(\S+%) +(\S+) @ .*\[(\S+)\]$", bloque, flags=re.MULTILINE)
+    assert filas == [(porcentaje(s["por_ganar"]), s["id"], control) for control, s in fallan[:25]]
+    assert f"... y {len(fallan) - 25} mas" in bloque
+    # Con eso se puede ir a corregirlo: qué se pidió y dónde se buscó.
+    juntas = " ".join(bloque.split())
+    assert _a_ascii(fallan[0][1]["descripcion"]) in juntas
+    assert "todo el repositorio: buscado sin resultado" in juntas
+    assert "?" not in juntas                        # las comillas y los puntos medios tienen equivalente
+
+
+def test_la_cuenta_completa_sale_en_los_tres_formatos_y_cuadra(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """cumplimiento x cobertura = demostrado: quien lea el informe puede rehacer la cuenta."""
+    _, datos = _evaluar_json(tmp_path / "i.json", str(repo), "--umbral-cobertura", "0.1")
+    resumen = datos["resumen"]
+    assert resumen["demostrado"] == pytest.approx(resumen["cumplimiento"] * resumen["cobertura"])
+    # …y rehacerla desde cero con los renglones: cada control pesa lo mismo.
+    por_control = [
+        sum(s["veredicto"] in ("CUMPLE", "SUPRIMIDO") for s in c["subchecks"]) / len(c["subchecks"])
+        for c in datos["checks"]
+    ]
+    assert resumen["demostrado"] == pytest.approx(sum(por_control) / len(por_control))
+
+    main(["evaluar", str(repo), "--umbral-cobertura", "0.1", "--minimo", "0.05", "--sin-color"])
+    texto = capsys.readouterr().out
+    pagina = tmp_path / "i.html"
+    main(["evaluar", str(repo), "--umbral-cobertura", "0.1", "--formato", "html", "--salida", str(pagina)])
+    html = pagina.read_text(encoding="utf-8")
+    for clave in ("cumplimiento", "cobertura", "demostrado"):
+        assert clave.upper() in texto
+        assert porcentaje(resumen[clave]) in texto and porcentaje(resumen[clave]) in html
+    assert "Minimo exigido sobre lo demostrado: 5%" in texto

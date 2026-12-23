@@ -10,13 +10,14 @@ diseño, porque es el producto.
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-python -m unittest discover -s tests -v     # toda la suite
-python -m unittest tests.test_scoring -v    # un módulo
+pytest -q                                   # toda la suite
+pytest -q tests/test_scoring.py             # un módulo
 ```
 
-Dependencias: Python 3.12+, biblioteca estándar y PyYAML. Nada más — ni en el paquete ni en las
-pruebas. Una propuesta que agregue una dependencia tiene que justificar por qué el problema no se
-resuelve con la estándar; casi siempre se resuelve.
+El paquete depende de Python 3.12+ y PyYAML, nada más. Las pruebas usan pytest, y las de la demo
+necesitan Node: sin él se saltan en tu equipo y fallan en el CI. Una propuesta que agregue una
+dependencia tiene que justificar por qué el problema no se resuelve con la biblioteca estándar; casi
+siempre se resuelve.
 
 Una contribución se acepta con la suite en verde y con **pruebas nuevas para el comportamiento
 nuevo**. Para una sonda, el mínimo es un caso de repositorio conforme, uno no conforme y **uno que
@@ -36,7 +37,7 @@ no se puede medir** — el tercero es el que suele faltar y es el que protege la
 5. Agrega las pruebas: conforme, no conforme, no medible. Si la sonda materializa una regla de
    negocio, agrégala a `docs/reglas.md` con sus pruebas.
 
-El ejemplo mínimo completo está en la sección «Escribir tu propia sonda» del `README.md`.
+El ejemplo mínimo completo está en [docs/escribir-una-sonda.md](docs/escribir-una-sonda.md).
 
 Sobre la granularidad: **un sub-check por sujeto, no uno por control**. Es lo que hace que la
 puntuación sea proporcional. Si tu sonda emite un solo sub-check para 59 recursos, acabas de
@@ -73,10 +74,10 @@ Va a `NO_MEDIBLE`:
 - el hecho depende de un sistema fuera del alcance de la sonda;
 - una operación falló (permiso, tiempo agotado, error de análisis).
 
-`NO_MEDIBLE` **no promedia**: sale del numerador y del denominador del cumplimiento y baja la
-cobertura. Esto es lo que impide que degradar la instrumentación suba la nota, y por eso no puede
-haber un camino en el que un fallo técnico termine disfrazado de veredicto de negocio. Un error de
-lectura y un control ausente son cosas distintas y se reportan distinto.
+`NO_MEDIBLE` **no promedia**: sale del cumplimiento, baja la cobertura y no suma a lo demostrado.
+Esto es lo que impide que degradar la instrumentación suba la nota, y por eso no puede haber un
+camino en el que un fallo técnico termine disfrazado de veredicto de negocio. Un error de lectura y
+un control ausente son cosas distintas y se reportan distinto.
 
 También: un fallo técnico **no es** `NO_CUMPLE`. Reprobar a alguien porque tu sonda no supo leer
 el archivo es el mismo defecto con el signo cambiado.
@@ -99,8 +100,8 @@ buscado: si el artefacto canónico no está, el resultado es ausente, nunca «en
 El alcance lo declara el perfil evaluado (`baremo.yml`), no el código de la sonda. En particular:
 
 - **Sin listas de exclusión incrustadas.** Ninguna sonda «se salta» recursos por nombre. Toda
-  exención vive en `alcance.excluido` con motivo, o en `supresiones.yml` con vencimiento y
-  autorizador.
+  exención vive en `alcance.excluido` o `alcance.no_aplica` con motivo, o en `supresiones.yml` con
+  vencimiento y autorizador.
 - **Sin muestreo silencioso.** Si por límites hay que muestrear, el criterio se declara, el
   muestreo es determinista (orden estable o semilla fija) y los sujetos no muestreados se emiten
   como `NO_MEDIBLE`. El reporte tiene que poder decir «10 de 48», no «100 %».

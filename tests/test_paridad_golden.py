@@ -1,7 +1,7 @@
 """Paridad contra un oráculo (N08b): el informe de un repositorio fijo coincide con el golden.
 
 `tests/golden/informe_repo_golden.json` guarda, para un repositorio de ejemplo construido
-aquí mismo, el veredicto de CADA sub-check (por id y sujeto) y los dos números. Se revisó
+aquí mismo, el veredicto de CADA sub-check (por id y sujeto) y la cuenta completa. Se revisó
 a mano contra el repositorio: cada veredicto se puede justificar leyendo los archivos de
 REPOSITORIO. Cualquier cambio de una sonda que mueva un veredicto rompe esta prueba, y la
 diferencia se imprime sub-check por sub-check para clasificarla como mejora o defecto.
@@ -91,12 +91,13 @@ REPOSITORIO: dict[str, str] = {
 
 
 def normalizar(informe: dict[str, Any]) -> dict[str, Any]:
-    """Lo que el oráculo fija: veredicto por (sub-check, sujeto) y los dos números."""
+    """Lo que el oráculo fija: veredicto por (sub-check, sujeto) y la cuenta completa."""
     resumen = informe["resumen"]
     return {
         "resumen": {
             "cumplimiento": round(resumen["cumplimiento_calculado"], 4),
             "cobertura": round(resumen["cobertura"], 4),
+            "demostrado": round(resumen["demostrado"], 4),
             "publicable": resumen["publicable"],
             "totales": resumen["totales"],
         },

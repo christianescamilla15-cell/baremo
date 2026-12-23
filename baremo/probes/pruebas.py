@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import ast
 import re
+from functools import lru_cache
 from pathlib import Path
 
 from baremo.model import Evidencia, ResultadoCheck, ResultadoSubcheck, Veredicto
@@ -315,8 +316,11 @@ def _decorador_salta(decorador: ast.expr) -> bool:
     return nombre in _SALTOS_PYTHON
 
 
+@lru_cache(maxsize=256)
 def _pruebas_python(texto: str) -> tuple[dict[str, bool], bool]:
-    """({'func' o 'Clase::metodo': ¿se salta?}, ¿todo el módulo se salta?)."""
+    """({'func' o 'Clase::metodo': ¿se salta?}, ¿todo el módulo se salta?).
+
+    Memorizado por contenido: un mapa con 100 reglas apunta a los mismos pocos archivos."""
     arbol = ast.parse(texto)
     pruebas: dict[str, bool] = {}
     modulo_saltado = False
