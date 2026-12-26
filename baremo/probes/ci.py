@@ -13,6 +13,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import yaml
+
 from baremo.model import Evidencia, ResultadoCheck, ResultadoSubcheck, Veredicto
 from baremo.probes import (
     Contexto,
@@ -23,6 +25,7 @@ from baremo.probes import (
     registrar,
     subcheck,
 )
+from baremo.probes.analisis import _pasos
 from baremo.probes.vcs import _es_marcador_de_posicion, _redactar, hallar_secretos
 
 #: Dónde vive la definición de un pipeline, según la forja.
@@ -49,6 +52,9 @@ CORREDORES_DE_PRUEBAS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("tox", re.compile(r"(?<![\w-])tox(?:\s|$)")),
     ("unittest", re.compile(r"(?<![\w-])python\s+-m\s+unittest(?![\w-])")),
 )
+
+#: Lo que sigue a un comando para que su falla no detenga nada.
+_RE_SILENCIADA = re.compile(r"(?:\|\||;)\s*(?:true|:|exit\s+0|echo\b.*)\s*[\"']?\s*$")
 
 #: Etiquetas que se mueven: hoy apuntan a un artefacto y mañana a otro.
 ETIQUETAS_MOVILES: frozenset[str] = frozenset({
@@ -135,14 +141,39 @@ def _parece_credencial(valor: str) -> bool:
     return base64ish or (tiene_digito and tiene_mayuscula)
 
 
+def _comando(linea: str) -> str:
+    """La línea sin el guion ni el «run:» que la presentan en el YAML."""
+    return re.sub(r"^(?:-\s+)?(?:run:\s*)?", "", linea.strip()).strip("\"' ")
+
+
+def _lineas_sin_efecto(texto: str) -> set[str]:
+    """Los comandos de los pasos o jobs que declaran `continue-on-error: true`: fallan y el flujo sigue en verde."""
+    try:
+        datos = yaml.safe_load(texto)
+    except yaml.YAMLError:
+        return set()            # Jenkinsfile y compañía: ahí sólo cuenta lo que diga la propia línea
+    jobs = datos.get("jobs") if isinstance(datos, dict) else None
+    con_efecto: set[str] = set()
+    sin_efecto: set[str] = set()
+    for job in jobs.values() if isinstance(jobs, dict) else ():
+        if not isinstance(job, dict):
+            continue
+        job_opcional = str(job.get("continue-on-error")).lower() == "true"
+        for paso in _pasos(job):
+            destino = con_efecto if paso.puede_fallar and not job_opcional else sin_efecto
+            destino.update(_comando(x) for x in paso.run.splitlines() if x.strip())
+    return sin_efecto - con_efecto
+
+
 @registrar("ci")
 class SondaCi(Sonda):
+    version = "1.1.0"
     titulo = "Automatización de integración continua"
     eje = "Integración continua"
     peso = 1.0
     descripciones = {
         "CI_EXISTE_PIPELINE": "Hay al menos una definición de pipeline versionada",
-        "CI_CORRE_PRUEBAS": "Algún pipeline invoca un corredor de pruebas",
+        "CI_CORRE_PRUEBAS": "Algún pipeline corre las pruebas y se detiene si fallan",
         "CI_ACCIONES_ANCLADAS": "Las acciones e imágenes están ancladas a versión o SHA",
         "CI_SIN_SECRETOS_EN_CLARO": "Los pipelines usan referencias a secretos, no literales",
     }
@@ -186,19 +217,31 @@ class SondaCi(Sonda):
                         "azure-pipelines.yml) para saber si se ejecutan pruebas."),
             )
         legibles = 0
+        silenciadas: list[Evidencia] = []
         for ruta in pipelines:
             texto = ctx.leer(ruta)
             if texto is None:
                 continue
             legibles += 1
+            sin_efecto = _lineas_sin_efecto(texto)
             for numero, linea in enumerate(texto.splitlines(), start=1):
+                if linea.lstrip().startswith(("#", "//")):
+                    continue
                 for nombre, patron in CORREDORES_DE_PRUEBAS:
-                    if patron.search(linea):
-                        return subcheck(
-                            id_sub, desc, Veredicto.CUMPLE, ctx.nombre_sujeto,
-                            [evidencia_linea(ctx, ruta, numero, linea,
-                                             detalle=f"corredor de pruebas «{nombre}»")],
-                        )
+                    if not patron.search(linea):
+                        continue
+                    if _RE_SILENCIADA.search(linea) or _comando(linea) in sin_efecto:
+                        silenciadas.append(evidencia_linea(
+                            ctx, ruta, numero, linea,
+                            detalle=f"«{nombre}» corre, pero si falla nadie se entera"))
+                        break
+                    return subcheck(
+                        id_sub, desc, Veredicto.CUMPLE, ctx.nombre_sujeto,
+                        [evidencia_linea(ctx, ruta, numero, linea,
+                                         detalle=f"corredor de pruebas «{nombre}»")],
+                    )
+        if silenciadas:
+            return subcheck(id_sub, desc, Veredicto.NO_CUMPLE, ctx.nombre_sujeto, silenciadas)
         if legibles == 0:
             return subcheck(
                 id_sub, desc, Veredicto.NO_MEDIBLE, ctx.nombre_sujeto,

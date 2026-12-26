@@ -81,6 +81,43 @@ def test_accion_anclada_a_rama_movil_no_cumple(repo) -> None:
         is Veredicto.CUMPLE
 
 
+_FLUJO = "on: [push]\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n"
+
+
+@pytest.mark.parametrize("pasos", [
+    "      - run: pytest || true\n",
+    "      - run: \"npm test || exit 0\"\n",
+    "      - run: pytest; true\n",
+    "      - run: pytest || echo 'ya lo veremos'\n",
+    "      - run: pytest -q\n        continue-on-error: true\n",
+    "      - continue-on-error: true\n        run: |\n          pip install -e .\n          pytest -q\n",
+])
+def test_una_prueba_que_no_puede_fallar_no_cuenta(repo, pasos: str) -> None:
+    sub = _sub(medir("ci", repo({".github/workflows/ci.yml": _FLUJO + pasos})), "CI_CORRE_PRUEBAS")
+    assert sub.veredicto is Veredicto.NO_CUMPLE
+    assert "nadie se entera" in sub.evidencias[0].detalle
+
+
+def test_un_job_opcional_no_cuenta_y_un_comentario_tampoco(repo) -> None:
+    opcional = _FLUJO.replace("    steps:", "    continue-on-error: true\n    steps:") + "      - run: pytest\n"
+    assert _sub(medir("ci", repo({".github/workflows/ci.yml": opcional})), "CI_CORRE_PRUEBAS").veredicto \
+        is Veredicto.NO_CUMPLE
+    comentado = _FLUJO + "      # - run: pytest\n      - run: echo listo\n"
+    assert _sub(medir("ci", repo({".github/workflows/ci.yml": comentado})), "CI_CORRE_PRUEBAS").veredicto \
+        is Veredicto.NO_CUMPLE
+
+
+@pytest.mark.parametrize("pasos", [
+    "      - run: pytest -q\n",
+    "      - run: pytest -q || true\n      - run: pytest -q\n",
+    "      - run: pytest || (tail -50 registro.txt; exit 1)\n",
+    "      - run: pytest -q\n        continue-on-error: true\n      - run: pytest -q\n",
+])
+def test_basta_una_corrida_que_si_detenga_el_flujo(repo, pasos: str) -> None:
+    assert _sub(medir("ci", repo({".github/workflows/ci.yml": _FLUJO + pasos})), "CI_CORRE_PRUEBAS").veredicto \
+        is Veredicto.CUMPLE
+
+
 def test_el_proceso_de_excepciones_se_reconoce_en_espanol(repo) -> None:
     politica = "# Seguridad\n\nCada excepción lleva fecha de vencimiento y quién la autoriza.\n"
     sub = _sub(medir("seguridad", repo({"SECURITY.md": politica})), "SEC_PROCESO_EXCEPCIONES")

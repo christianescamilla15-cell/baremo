@@ -225,7 +225,7 @@
      "evidencia": ".github/workflows/ci.yml · definición de pipeline versionada"
     },
     {
-     "descripcion": "Algún pipeline invoca un corredor de pruebas",
+     "descripcion": "Algún pipeline corre las pruebas y se detiene si fallan",
      "veredicto": "CUMPLE",
      "evidencia": ".github/workflows/ci.yml · - run: pytest -q"
     },

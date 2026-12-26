@@ -96,6 +96,12 @@ referencia debe existir en el árbol y no estar marcada para saltarse.
 | R49 | Una contraseña que sólo abre la propia máquina, una variable o un hueco por llenar no es una credencial filtrada; la misma cadena hacia otro servidor sí. | `tests/test_sondas_existentes.py::test_una_contrasena_local_o_una_variable_no_es_una_credencial_filtrada` |
 | R50 | Con traducciones se mide `README.md`, el que ve quien llega, y una sección vale por lo que trae debajo, no por cómo se titula. | `tests/test_sondas_existentes.py::test_con_traducciones_se_mide_el_readme_principal`, `tests/test_sonda_publicacion.py::test_una_seccion_vale_por_lo_que_dice_y_no_por_como_se_titula`, `tests/test_sonda_publicacion.py::test_el_titulo_reconocido_sin_nada_verificable_debajo_no_acredita` |
 
+## Correcciones a las sondas en la 0.3.1
+
+| Regla | Descripción | Prueba(s) |
+|---|---|---|
+| R56 | Una prueba cuya falla no detiene el flujo no cuenta como prueba: ni con `\|\| true`, ni en un paso o job opcional, ni en un comentario. Basta otra corrida que sí lo detenga. | `tests/test_sondas_existentes.py::test_una_prueba_que_no_puede_fallar_no_cuenta`, `tests/test_sondas_existentes.py::test_un_job_opcional_no_cuenta_y_un_comentario_tampoco`, `tests/test_sondas_existentes.py::test_basta_una_corrida_que_si_detenga_el_flujo` |
+
 ## Demo pública (`demo/`)
 
 | Regla | Descripción | Prueba(s) |
