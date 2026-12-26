@@ -17,8 +17,8 @@ diagnostica una corrida.
 4. Prueba de humo sobre la versión etiquetada, en un entorno limpio:
 
    ```bash
-   python -m venv /tmp/humo && /tmp/humo/bin/pip install "git+https://github.com/christianescamilla15-cell/baremo@v0.3.0"
-   /tmp/humo/bin/baremo --version            # baremo 0.3.0
+   python -m venv /tmp/humo && /tmp/humo/bin/pip install "git+https://github.com/christianescamilla15-cell/baremo@v0.3.1"
+   /tmp/humo/bin/baremo --version            # baremo 0.3.1
    /tmp/humo/bin/baremo sondas | tail -1     # 16 sonda(s) registrada(s).
    /tmp/humo/bin/baremo evaluar . --formato json --salida /tmp/humo/informe.json; echo $?   # 0, 1 o 2; nunca 3
    ```

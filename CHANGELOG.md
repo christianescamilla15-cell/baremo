@@ -4,6 +4,14 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 [semánticas](https://semver.org/lang/es/). Las notas de versiones con catálogos distintos **no se
 comparan**: cambia el denominador.
 
+## [0.3.1] - 2026-12-26
+
+### Corregido
+- **Una prueba que no puede fallar ya no cuenta como prueba.** `CI_CORRE_PRUEBAS` buscaba el nombre del corredor y
+  aprobaba `pytest || true`, un paso con `continue-on-error: true` y hasta un comentario. Ahora pide una corrida que
+  detenga el flujo, y si no la hay enseña la línea que la calla. Un repositorio que tenía sus pruebas así pierde ese
+  control.
+
 ## [0.3.0] - 2026-12-23
 
 **Las notas de 0.2.0 y 0.3.0 no se comparan**: cambió la cuenta. El mismo repositorio puede dar otra cobertura y

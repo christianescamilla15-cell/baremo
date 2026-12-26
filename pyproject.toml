@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "baremo"
-version = "0.3.0"
+version = "0.3.1"
 description = "Evaluador de madurez de ingeniería: cumplimiento × cobertura = demostrado."
 requires-python = ">=3.12"
 license = "MIT"
